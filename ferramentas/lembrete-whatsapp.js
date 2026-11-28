@@ -13,7 +13,10 @@ const FC = require('../core.js');
   if (!f) { console.log('Gist sem o arquivo de dados.'); return; }
   const txt = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
   const S = FC.normalizarEstado(JSON.parse(txt));
-  const wa = S.config.wa || {};
+  const wa = Object.assign({}, S.config.wa || {});
+  // segredos do repositório têm prioridade (telefone e apikey nunca ficam no código)
+  if (process.env.WA_FONE) wa.fone = process.env.WA_FONE;
+  if (process.env.WA_APIKEY) wa.apikey = process.env.WA_APIKEY;
   if (wa.auto === false) { console.log('Aviso automático desligado no app.'); return; }
   if (!wa.fone || !wa.apikey) { console.log('Telefone ou apikey não configurados no app.'); return; }
   const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); // horário de Brasília

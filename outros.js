@@ -4,12 +4,55 @@
   const FC = window.FC, App = window.App;
 
   // ================= Carro / Empréstimo =================
+  // Cronograma completo (todas as parcelas da planilha): pagas, antecipadas e as que faltam
+  function blocoCronograma(S, f, r) {
+    const hoje = App.hojeISO();
+    const linhas = f.parcelas.map(function (p) {
+      const st = p.pago ? (p.antecipada ? '<span class="tag blue">antecipada' + (p.pagoEm ? ' ' + App.dataBR(p.pagoEm) + '/' + p.pagoEm.slice(2, 4) : '') + '</span>' : '<span class="tag ok">paga</span>')
+        : (p.venc && p.venc < hoje ? '<span class="tag bad">vencida</span>' : (r.proxima && r.proxima.n === p.n ? '<span class="tag or">próxima</span>' : '<span class="tag">a pagar</span>'));
+      return '<tr class="' + (r.proxima && r.proxima.n === p.n ? 'atual' : '') + '"><td class="mono"><b>' + p.n + '</b>/' + f.parcelas.length + '</td><td>' + (p.venc ? App.dataBR(p.venc) + '/' + p.venc.slice(0, 4) : '-') + '</td>' +
+        '<td class="num">' + App.fmt(p.valor) + '</td><td>' + st + '</td>' +
+        '<td><button class="btn-pagar' + (p.pago ? ' feito' : '') + '" style="width:30px;height:30px;font-size:13px" data-act="pagarParc" data-fid="' + f.id + '" data-n="' + p.n + '" title="' + (p.pago ? 'Desmarcar' : 'Marcar como paga') + '">✓</button></td></tr>';
+    }).join('');
+    const ant = r.antecipadas.length ? '<div class="lembrete" style="background:var(--blue2);border-color:#c9d8ff;color:#1e4fc2">⏩ ' + r.antecipadas.length + ' parcelas antecipadas (' + r.antecipadas.map(function (p) { return p.n + 'ª'; }).join(', ') + ') · ' + App.fmt(r.antecipadas.reduce(function (s, p) { return s + p.valor; }, 0)) + (r.antecipadas[0].pagoEm ? ' em ' + App.dataBR(r.antecipadas[0].pagoEm) + '/' + r.antecipadas[0].pagoEm.slice(0, 4) : '') + '</div>' : '';
+    const ent = f.entrada ? '<div class="nota">Entrada: ' + App.fmt(f.entrada.valor) + (f.entrada.pago ? ' (paga, já somada no valor pago)' : ' (a pagar)') + '</div>' : '';
+    return '<div class="card"><h3>' + App.esc(f.nome) + '<span class="cont">' + r.pagas + '/' + r.total + '</span>' + (r.restantes === 0 ? ' <span class="tag ok">QUITADO</span>' : '') + '</h3>' +
+      '<div class="kpis" style="grid-template-columns:repeat(3,1fr)">' +
+      '<div class="kpi ent"><small>Parcelas pagas</small><b>' + r.pagas + ' / ' + r.total + '</b></div>' +
+      '<div class="kpi sob"><small>Faltam</small><b>' + r.restantes + '</b></div>' +
+      '<div class="kpi pag"><small>Quitação</small><b>' + (r.quitacao ? FC.nomeMesCurto(r.quitacao) : '-') + '</b></div>' +
+      '<div class="kpi ent"><small>Valor já pago</small><b class="pos">' + App.fmt(r.valorPago) + '</b></div>' +
+      '<div class="kpi sai"><small>Valor que falta</small><b class="neg">' + App.fmt(r.valorRestante) + '</b></div>' +
+      '<div class="kpi"><small>Próxima</small><b>' + (r.proxima ? r.proxima.n + 'ª · ' + App.dataBR(r.proxima.venc) : '-') + '</b></div></div>' +
+      '<div class="segmentos" style="grid-template-columns:repeat(' + r.total + ',1fr);height:12px;margin:12px 0 4px">' + f.parcelas.map(function (p) { return '<i class="' + (p.pago ? 'on' : (r.proxima && r.proxima.n === p.n ? 'atual' : '')) + '" title="' + p.n + 'ª"></i>'; }).join('') + '</div>' +
+      '<div class="nota">' + r.pct + '% quitado · total ' + App.fmt(r.valorTotal) + '</div>' + ent + ant +
+      '<div class="secao-tit">Todas as parcelas</div><div class="tabela-wrap" style="max-height:440px;overflow:auto"><table class="tab"><thead><tr><th>Parcela</th><th>Vencimento</th><th class="num">Valor</th><th>Status</th><th></th></tr></thead><tbody>' + linhas + '</tbody></table></div></div>';
+  }
+  App.acts.pagarParc = function (el) {
+    const S = App.S, f = FC.acharFin(S, el.dataset.fid), n = +el.dataset.n;
+    const p = f && f.parcelas.find(function (x) { return x.n === n; });
+    if (!p) return;
+    const pagar = !p.pago, hoje = App.hojeISO();
+    App.mudar(function (S2) {
+      FC.marcarParcela(S2, f, n, pagar, hoje);
+      // pagar uma parcela que só venceria lá na frente = antecipação (some do mês dela)
+      p.antecipada = !!(pagar && p.venc && p.venc.slice(0, 7) > FC.addMes(hoje.slice(0, 7), 1));
+      FC.reconciliar(S2, FC.chavesMeses(S2)[0]);
+    });
+    if (pagar) App.toast(f.nome + ' ' + n + 'ª parcela paga' + (p.antecipada ? ' (antecipada)' : ''));
+  };
+
   App.views.fin = function () {
     const S = App.S;
     if (!S.financiamentos.length) return '<div class="card vazio">Nenhum financiamento ou empréstimo. <button class="btn pri peq" data-act="novoFin">+ Adicionar</button></div>';
     let totPago = 0, totRest = 0, totParc = 0;
     const blocos = S.financiamentos.map(function (f) {
       const r = FC.finResumo(S, f);
+      if (r.cronograma) {
+        totPago += r.valorPago; totRest += r.valorRestante;
+        if (r.proxima) totParc += r.proxima.valor;
+        return blocoCronograma(S, f, r);
+      }
       totPago += r.valorPago; totRest += r.valorRestante || 0;
       if (!f.fim || f.fim >= App.cur) totParc += f.parcela || 0;
       const aviso = !f.totalParcelas ? '<div class="vazio" style="border-color:#f6d28f;background:var(--warn2);color:var(--warn)">Informe o <b>total de parcelas</b> para calcular quanto falta. <button class="btn peq" data-act="editarFin" data-id="' + f.id + '">Informar</button></div>' : '';
@@ -44,7 +87,7 @@
     const m = App.S.meses[el.dataset.k];
     const ct = m && m.contas.find(function (c) { return c.id === el.dataset.id; });
     if (!ct) return;
-    App.mudar(function () { ct.pago = !ct.pago; ct.pagoEm = ct.pago ? App.hojeISO() : null; });
+    App.mudar(function () { App.definirPago(ct, !ct.pago); });
   };
 
   function formFin(f) {
@@ -236,7 +279,7 @@
   };
   App.acts.apagarTudo = function () {
     App.confirmar('Apagar TODOS os dados deste aparelho? (o Gist no GitHub não é apagado)', function () {
-      localStorage.removeItem('financasCasa.v2');
+      localStorage.removeItem('financasCasa.v3');
       App.S = null; App.render();
     }, 'Apagar');
   };

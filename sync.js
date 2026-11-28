@@ -10,6 +10,11 @@
   try { Sync.cfg = JSON.parse(localStorage.getItem(CHAVE) || '{}') || {}; } catch (e) { Sync.cfg = {}; }
   if (Sync.cfg.auto == null) Sync.cfg.auto = true;
 
+  Sync.conectar = function (token, gistId) {
+    Sync.cfg = { token: token, gistId: gistId, auto: true, remotoEm: 0, viaSenha: true };
+    Sync.salvarCfg();
+    Sync.setStatus('pend', 'Conectando…');
+  };
   Sync.salvarCfg = function () { try { localStorage.setItem(CHAVE, JSON.stringify(Sync.cfg)); } catch (e) { /* ignore */ } };
   Sync.configurado = function () { return !!(Sync.cfg.token && Sync.cfg.gistId); };
   Sync.setStatus = function (st, msg) {
@@ -86,6 +91,7 @@
         if (rem && (rem.atualizadoEm || 0) > (Sync.cfg.remotoEm || 0) && (rem.atualizadoEm || 0) !== (App.S.atualizadoEm || 0)) {
           const escolha = await perguntarConflito(rem);
           if (escolha === 'remoto') { aplicarRemoto(rem); return; }
+          App.S.log = unirLog(App.S.log, rem.log);
         }
       }
       await api('PATCH', '/gists/' + encodeURIComponent(Sync.cfg.gistId), { files: { [ARQ]: { content: conteudo() } } });
@@ -96,8 +102,18 @@
     } finally { Sync.ocupado = false; }
   };
 
+  // Junta os históricos de alterações dos dois lados (nada se perde, mesmo escolhendo uma versão)
+  function unirLog(a, b) {
+    const vistos = {}, out = [];
+    (a || []).concat(b || []).forEach(function (e) { const k = e.t + '|' + e.txt; if (!vistos[k]) { vistos[k] = 1; out.push(e); } });
+    return out.sort(function (x, y) { return x.t - y.t; });
+  }
+  Sync.unirLog = unirLog;
+  function semAlteracoes(S) { return !S || !(S.log || []).some(function (e) { return e.tipo !== 'sistema'; }); }
+
   function aplicarRemoto(rem) {
     Sync.cfg.remotoEm = rem.atualizadoEm || 0; Sync.cfg.ultimo = Date.now(); Sync.salvarCfg();
+    if (window.App.S) rem.log = unirLog(rem.log, window.App.S.log);
     window.App.substituirEstado(rem, false);
     Sync.setStatus('ok', 'Dados baixados do GitHub ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
   }
@@ -117,10 +133,20 @@
       const remT = rem.atualizadoEm || 0;
       if (forcar || !App.S) { aplicarRemoto(rem); return; }
       if (remT === loc) { Sync.cfg.remotoEm = remT; Sync.salvarCfg(); Sync.setStatus('ok', 'Tudo sincronizado'); return; }
+      // Gist recém-criado (semente): a versão deste aparelho vale, só herda a configuração do WhatsApp
+      if (remT <= 1 && App.S) {
+        App.S.config = App.S.config || {};
+        if (!App.S.config.wa && rem.config && rem.config.wa) App.S.config.wa = rem.config.wa;
+        App.S.atualizadoEm = Date.now(); App.salvar(false);
+        enviarDepois = true; return;
+      }
+      // aparelho sem nada lançado: pega a versão do GitHub sem perguntar
+      if (remT > base && semAlteracoes(App.S)) { aplicarRemoto(rem); return; }
       if (remT > base && loc > base) {
         Sync.ocupado = false;
         const escolha = await perguntarConflito(rem);
-        if (escolha === 'remoto') aplicarRemoto(rem); else await Sync.enviar(true);
+        if (escolha === 'remoto') aplicarRemoto(rem);
+        else { App.S.log = unirLog(App.S.log, rem.log); await Sync.enviar(true); }
         return;
       }
       if (remT > base) aplicarRemoto(rem);
@@ -158,8 +184,18 @@
   };
 
   // ---------- bloco da aba Ajustes ----------
+  Sync.temViaSenha = function () { return !!(window.DADOS_CRIPT && window.DADOS_CRIPT.sync); };
   Sync.html = function () {
     const App = window.App, c = Sync.cfg;
+    if (Sync.temViaSenha()) {
+      const ult = c.ultimo ? new Date(c.ultimo).toLocaleString('pt-BR') : '—';
+      return '<div class="card" id="cfgSync"><h3>Sincronização entre aparelhos</h3>' +
+        (Sync.configurado()
+          ? '<p><span class="tag ok">ligada</span> Tudo o que você fizer aqui vai para o GitHub e aparece nos outros aparelhos.</p><p class="nota" id="syncMsg">' + App.esc(Sync.msg) + ' · último envio/recebimento: ' + ult + '</p>' +
+            '<div class="linha-btns"><button class="btn pri" data-act="syncAgora">🔄 Sincronizar agora</button><button class="btn perigo" data-act="syncSair">Desligar neste aparelho</button></div>'
+          : '<p><span class="tag bad">desligada neste aparelho</span> Digite a senha para ligar.</p><div class="linha-btns"><button class="btn pri" data-act="syncSenha">🔑 Ligar com a senha</button></div>') +
+        '<p class="nota" style="margin-top:8px">Em qualquer aparelho novo: abra o site, digite a senha e seus dados mais recentes aparecem. O GitHub guarda todas as versões.</p></div>';
+    }
     return '<div class="card"><h3>Sincronizar PC e celular (GitHub Gist)</h3>' +
       '<p class="nota" id="syncMsg">' + App.esc(Sync.msg) + '</p>' +
       '<div class="form-linha">' +
@@ -207,5 +243,32 @@
       }, 'Desconectar');
     };
   }
-  Sync.ligarAcoes = depoisDeIniciar;
+  function pedirSenhaSync() {
+    const App = window.App;
+    App.modal({
+      titulo: 'Ligar sincronização',
+      corpo: '<p>Digite a senha do app. Este aparelho passa a enviar e receber os dados dos outros.</p><input class="inp" name="senha" type="password" placeholder="Senha" autofocus>',
+      botoes: [{ txt: 'Agora não' }, { txt: 'Ligar', cls: 'pri', principal: true, acao: function (d) {
+        App.conectarComSenha(d.senha).then(function (ok) {
+          if (!ok) { App.toast('Sincronização não disponível'); return; }
+          App.fecharModal(); App.render(); App.toast('Sincronização ligada');
+        }).catch(function () { App.toast('Senha incorreta'); });
+        return false;
+      } }]
+    });
+  }
+  Sync.ligarAcoes = function () {
+    depoisDeIniciar();
+    const App = window.App;
+    App.acts.syncSenha = pedirSenhaSync;
+    App.acts.syncAgora = function () { Sync.baixar().then(function () { App.render(); }); };
+    // aparelho que já tinha dados mas ainda não sincroniza: faixa pedindo a senha
+    const r = App.render;
+    App.render = function () {
+      r();
+      if (App.S && App.tab === 'mes' && Sync.temViaSenha() && !Sync.configurado()) {
+        App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">⟳</span><span><b>Ligue a sincronização</b><small>Digite a senha uma vez para ter seus dados em todos os aparelhos e não perder nada</small></span><span class="faixa-seta">›</span></button>');
+      }
+    };
+  };
 })();

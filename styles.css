@@ -406,4 +406,29 @@ tr.clic { cursor: pointer; }
 .t-tab { flex: 1; overflow: auto; margin-top: 8px; position: relative; z-index: 1; cursor: default; }
 @media (min-width: 721px) { .abas .sm { display: none; } }
 
+/* ---------------- dash: cartão gira e ocupa a tela ---------------- */
+.zoom-fundo { position: fixed; inset: 0; z-index: 80; background: rgba(12,18,28,0); transition: background .6s, backdrop-filter .6s; }
+.zoom-fundo.aberto { background: rgba(12,18,28,.62); backdrop-filter: blur(5px); }
+.zoom-card { position: fixed; perspective: 2200px; transition: top .75s cubic-bezier(.3,1.05,.4,1), left .75s cubic-bezier(.3,1.05,.4,1), width .75s cubic-bezier(.3,1.05,.4,1), height .75s cubic-bezier(.3,1.05,.4,1); }
+.zoom-card .flip-in { transition: transform .75s cubic-bezier(.3,1.2,.45,1); }
+.zoom-fundo.aberto .zoom-card .flip-in { transform: rotateY(180deg); }
+.zoom-card .face { box-shadow: 0 30px 90px rgba(0,0,0,.4), 0 0 0 1px var(--ac); }
+.zoom-card .verso { padding: 18px; }
+.zoom-card .verso .t-tit { font-size: 14px; }
+.zoom-per { margin-left: 8px; text-transform: none; letter-spacing: 0; font-weight: 600; }
+.zoom-x { margin-left: auto; }
+.zoom-corpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; margin-top: 12px; position: relative; z-index: 1; }
+.zoom-corpo.so-tabela { grid-template-columns: 1fr; }
+.zoom-corpo .t-tab { margin: 0; }
+.zoom-graf { position: relative; min-height: 0; }
+.zoom-lado { overflow: auto; border: 1px solid var(--line); border-radius: 12px; min-height: 0; }
+.bola { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: middle; }
+body.com-zoom { overflow: hidden; }
+.modal.largo { max-width: 780px; }
+.modal .voltar { align-self: start; }
+@media (max-width: 720px) {
+  .zoom-card .verso { padding: 12px; }
+  .zoom-corpo { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; }
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

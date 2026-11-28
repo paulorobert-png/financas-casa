@@ -3,7 +3,6 @@
   'use strict';
   const FC = window.FC, App = window.App;
   const COR = ['#FF9900', '#232F3E', '#2f6fec', '#0f9d58', '#e0393e', '#7c3aed', '#0891b2', '#d97706', '#db2777', '#65a30d', '#475569', '#ea580c', '#0d9488', '#9333ea', '#be123c'];
-  const graficos = {};
   let tiles = [];
 
   function anos(S) {
@@ -31,6 +30,17 @@
     const r = { entradas: 0, saidas: 0, pago: 0, cartoes: 0, fin: 0, qtd: 0, qtdPagas: 0, porConta: {}, porCat: {}, porEntrada: {}, porFin: {}, porCartao: {}, catPorCartao: {}, lancPorCartao: {} };
     ks.forEach(function (k) {
       const m = S.meses[k], t = FC.totaisMes(S, k);
+      if (m.parcial) { // mês só com cartões: entra só nos números de cartão
+        r.cartoes += t.cartoes;
+        m.contas.forEach(function (ct) {
+          if (ct.tipo !== 'cartao') return;
+          soma(r.porCartao, ct.refId, FC.valorConta(S, k, ct));
+          r.catPorCartao[ct.refId] = r.catPorCartao[ct.refId] || {};
+          catsCartao(S, k, ct, r.catPorCartao[ct.refId]); catsCartao(S, k, ct, r.porCat);
+          r.lancPorCartao[ct.refId] = (r.lancPorCartao[ct.refId] || 0) + FC.lancamentos(S, ct.refId, k).length;
+        });
+        return;
+      }
       r.entradas += t.entradas; r.saidas += t.saidas; r.pago += t.pago; r.cartoes += t.cartoes; r.qtd += t.qtd; r.qtdPagas += t.qtdPagas;
       m.entradas.forEach(function (e) { soma(r.porEntrada, FC.nomeEntrada(S, e), e.valor); });
       m.contas.forEach(function (ct) {
@@ -70,7 +80,7 @@
   }
 
   function montarTiles(S, p, r) {
-    const tot = p.doAno.map(function (k) { return S.meses[k] ? FC.totaisMes(S, k) : null; });
+    const tot = p.doAno.map(function (k) { return S.meses[k] && !S.meses[k].parcial ? FC.totaisMes(S, k) : null; });
     const serie = function (f) { return tot.map(function (t) { return t ? f(t) : null; }); };
     const nM = p.ks.length || 1, cont = ordenar(r.porConta), ents = ordenar(r.porEntrada), cats = ordenar(r.porCat);
     const media = p.mes ? '' : ' · média ' + App.fmt(r.saidas / nM) + '/mês';
@@ -120,56 +130,96 @@
     return '<b class="t-val">' + App.fmt(total) + '</b><div class="t-det">' + nLanc + ' lançamentos' + (top ? ' · mais gasto: <b>' + App.esc(top[0]) + '</b>' : '') + '</div>' + barrinhas(lista, total);
   }
 
-  function tileHTML(t) {
-    const virado = App.ui.dashVirados && App.ui.dashVirados[t.id];
-    return '<div class="flip' + (virado ? ' virado' : '') + '" data-act="virar" data-id="' + t.id + '" style="--ac:' + t.cor + '"><div class="flip-in">' +
-      '<div class="face frente"><div class="t-tit">' + App.esc(t.tit) + '<span class="t-gira">⟳</span></div><div class="t-corpo">' + t.frente + '</div><div class="t-dica">toque para ver o ' + (t.tabela ? 'detalhe' : 'gráfico') + '</div></div>' +
-      '<div class="face verso"><div class="t-tit">' + App.esc(t.tit) + '<span class="t-gira">⟲</span></div>' + (t.tabela || '<div class="graf"><canvas id="g-' + t.id + '"></canvas></div>') + '</div>' +
-      '</div></div>';
+  function frenteHTML(t) {
+    return '<div class="t-tit">' + App.esc(t.tit) + '<span class="t-gira">⟳</span></div><div class="t-corpo">' + t.frente + '</div><div class="t-dica">toque para abrir</div>';
   }
+  function tileHTML(t) {
+    return '<div class="flip" data-act="zoom" data-id="' + t.id + '" style="--ac:' + t.cor + '"><div class="flip-in"><div class="face frente">' + frenteHTML(t) + '</div></div></div>';
+  }
+  let rotuloPeriodo = '';
 
   App.views.dash = function () {
     const S = App.S, p = periodo(), r = agregar(S, p.ks);
     tiles = montarTiles(S, p, r);
-    const rotulo = p.mes ? FC.nomeMes(FC.mesKey(+p.ano, +p.mes)) : 'Ano ' + p.ano + ' · ' + p.ks.length + ' meses com dados';
+    const rotulo = rotuloPeriodo = p.mes ? FC.nomeMes(FC.mesKey(+p.ano, +p.mes)) : 'Ano ' + p.ano + ' · ' + p.ks.length + ' meses com dados';
     return '<div class="card" style="margin-bottom:12px"><div class="filtros"><b class="mono" style="letter-spacing:.12em">DASH</b>' +
       '<select data-chg="dashAno" aria-label="Ano">' + p.anos.map(function (a) { return '<option' + (a === p.ano ? ' selected' : '') + '>' + a + '</option>'; }).join('') + '</select>' +
       '<span class="pill-mes"><button data-act="dashPill" data-m=""' + (p.mes ? '' : ' class="ativo"') + '>ANO</button>' +
       FC.MESES_CURTO.map(function (n, i) { const k = FC.mesKey(+p.ano, i + 1); const cl = (String(i + 1) === String(p.mes) ? 'ativo' : '') + (S.meses[k] ? '' : ' sem'); return '<button data-act="dashPill" data-m="' + (i + 1) + '" class="' + cl + '">' + n.toUpperCase() + '</button>'; }).join('') + '</span>' +
-      '<span class="nota">' + App.esc(rotulo) + '</span>' +
-      '<button class="btn peq" data-act="virarTodos" style="margin-left:auto">⟳ Virar todos</button></div></div>' +
+      '<span class="nota">' + App.esc(rotulo) + '</span></div></div>' +
       '<div class="secao-tit">Visão geral</div><div class="tiles">' + tiles.filter(function (t) { return t.grupo === 'geral'; }).map(tileHTML).join('') + '</div>' +
       '<div class="secao-tit">Cartões de crédito por tipo de gasto</div><div class="tiles">' + tiles.filter(function (t) { return t.grupo === 'cat'; }).map(tileHTML).join('') + '</div>';
   };
 
   App.chg.dashAno = function (el) { App.ui.dashAno = el.value; App.render(); };
   App.acts.dashPill = function (el) { App.ui.dashMes = el.dataset.m; App.render(); };
-  App.acts.virar = function (el, ev) {
-    if (ev && ev.target.closest('.t-tab')) return; // rolar a tabela não gira o cartão
-    App.ui.dashVirados = App.ui.dashVirados || {};
-    const id = el.dataset.id, vira = !el.classList.contains('virado');
-    el.classList.toggle('virado', vira);
-    if (vira) { App.ui.dashVirados[id] = 1; setTimeout(function () { desenhar(id); }, 120); }
-    else delete App.ui.dashVirados[id];
-    App.salvarUI();
-  };
-  App.acts.virarTodos = function () {
-    const todos = tiles.every(function (t) { return App.ui.dashVirados && App.ui.dashVirados[t.id]; });
-    App.ui.dashVirados = {};
-    if (!todos) tiles.forEach(function (t) { App.ui.dashVirados[t.id] = 1; });
-    App.render();
-  };
 
-  App.desenharDash = function () {
-    Object.keys(graficos).forEach(function (id) { graficos[id].destroy(); delete graficos[id]; });
-    tiles.forEach(function (t) { if (App.ui.dashVirados && App.ui.dashVirados[t.id]) desenhar(t.id); });
+  // ---------- cartão gira e cresce até ocupar a tela (como o Amazon Quick) ----------
+  let zoom = null;
+  function pos(c, r) { c.style.top = r.top + 'px'; c.style.left = r.left + 'px'; c.style.width = r.width + 'px'; c.style.height = r.height + 'px'; }
+  function alvo() { const m = window.innerWidth <= 720 ? 6 : 14; return { top: m, left: m, width: window.innerWidth - 2 * m, height: window.innerHeight - 2 * m }; }
+  function tabelaDe(cfg) {
+    const ds = cfg.data.datasets, lb = cfg.data.labels;
+    if (cfg.type === 'doughnut' || cfg.options.indexAxis === 'y') {
+      const vals = ds[0].data, tot = vals.reduce(function (a, b) { return a + (b || 0); }, 0);
+      return '<table class="tab"><thead><tr><th>Item</th><th class="num">Valor</th><th class="num">%</th></tr></thead><tbody>' +
+        lb.map(function (l, i) { return '<tr><td><i class="bola" style="background:' + (Array.isArray(ds[0].backgroundColor) ? ds[0].backgroundColor[i] : ds[0].backgroundColor) + '"></i>' + App.esc(l) + '</td><td class="num">' + App.fmt(vals[i]) + '</td><td class="num">' + pct(vals[i], tot) + '%</td></tr>'; }).join('') +
+        '</tbody><tfoot><tr class="total"><td>Total</td><td class="num">' + App.fmt(tot) + '</td><td class="num">100%</td></tr></tfoot></table>';
+    }
+    const tot = ds.map(function (d) { return d.data.reduce(function (a, b) { return a + (b || 0); }, 0); });
+    return '<table class="tab"><thead><tr><th>Mês</th>' + ds.map(function (d) { return '<th class="num">' + App.esc(d.label) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      lb.map(function (l, i) {
+        if (ds.every(function (d) { return d.data[i] == null; })) return '';
+        return '<tr><td>' + App.esc(l) + '</td>' + ds.map(function (d) { const v = d.data[i]; return '<td class="num' + (v < 0 ? ' neg' : '') + '">' + (v == null ? '-' : App.fmt(v)) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody><tfoot><tr class="total"><td>' + (ds.some(function (d) { return d.type === 'line'; }) ? 'Soma' : 'Total') + '</td>' +
+      ds.map(function (d, j) { return '<td class="num">' + (d.type === 'line' ? '-' : App.fmt(tot[j])) + '</td>'; }).join('') + '</tr></tfoot></table>';
+  }
+  App.acts.zoom = function (el, ev) {
+    if (zoom) return;
+    const t = tiles.find(function (x) { return x.id === el.dataset.id; });
+    if (!t) return;
+    const r = el.getBoundingClientRect();
+    const ov = document.createElement('div');
+    ov.className = 'zoom-fundo';
+    ov.innerHTML = '<div class="zoom-card" style="--ac:' + t.cor + '"><div class="flip-in">' +
+      '<div class="face frente">' + frenteHTML(t) + '</div>' +
+      '<div class="face verso"><div class="t-tit">' + App.esc(t.tit) + '<span class="nota zoom-per">' + App.esc(rotuloPeriodo) + '</span><button type="button" class="btn peq zoom-x">✕ Fechar</button></div>' +
+      '<div class="zoom-corpo' + (t.tabela ? ' so-tabela' : '') + '">' + (t.tabela ? t.tabela : '<div class="zoom-graf"><canvas id="gz"></canvas></div><div class="zoom-lado tabela-wrap" id="zoomLado"></div>') + '</div></div>' +
+      '</div></div>';
+    document.body.appendChild(ov);
+    document.body.classList.add('com-zoom');
+    const card = ov.querySelector('.zoom-card');
+    pos(card, r);
+    el.style.visibility = 'hidden';
+    void card.offsetWidth; // aplica a posição inicial antes de animar
+    requestAnimationFrame(function () { ov.classList.add('aberto'); pos(card, alvo()); });
+    zoom = { ov: ov, card: card, el: el, t: t, chart: null };
+    ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('.zoom-x')) fecharZoom(); });
+    setTimeout(function () {
+      if (!zoom || zoom.t !== t || t.tabela) return;
+      const cv = document.getElementById('gz');
+      if (!window.Chart) { cv.parentNode.innerHTML = '<div class="vazio">Gráficos indisponíveis sem internet</div>'; return; }
+      const cfg = configGrafico(t);
+      if (!cfg) { cv.parentNode.innerHTML = '<div class="vazio">Sem dados neste período</div>'; return; }
+      if (cfg.options.plugins && cfg.options.plugins.legend && cfg.type === 'doughnut') cfg.options.plugins.legend.position = window.innerWidth > 720 ? 'right' : 'bottom';
+      zoom.chart = new window.Chart(cv, cfg);
+      document.getElementById('zoomLado').innerHTML = tabelaDe(cfg);
+    }, 560);
   };
+  function fecharZoom() {
+    if (!zoom) return;
+    const z = zoom; zoom = null;
+    if (z.chart) z.chart.destroy();
+    z.ov.classList.remove('aberto');
+    pos(z.card, z.el.getBoundingClientRect());
+    setTimeout(function () { z.ov.remove(); z.el.style.visibility = ''; document.body.classList.remove('com-zoom'); }, 760);
+  }
+  App.fecharZoom = fecharZoom;
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && zoom) fecharZoom(); });
+  window.addEventListener('resize', function () { if (zoom) pos(zoom.card, alvo()); });
+  App.desenharDash = function () { if (zoom) fecharZoom(); };
 
-  function desenhar(id) {
-    const t = tiles.find(function (x) { return x.id === id; });
-    const el = document.getElementById('g-' + id);
-    if (!t || !el || graficos[id]) return;
-    if (!window.Chart) { el.parentNode.innerHTML = '<div class="vazio">Gráficos indisponíveis sem internet</div>'; return; }
+  function configGrafico(t) {
     const S = App.S, p = periodo(), r = agregar(S, p.ks), Chart = window.Chart;
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
     Chart.defaults.color = '#5b6474';
@@ -178,7 +228,7 @@
     const tip = { callbacks: { label: function (c) { return ' ' + (c.dataset.label || c.label) + ': ' + App.fmt(c.chart.options.indexAxis === 'y' ? c.parsed.x : c.parsed.y); } } };
     const tipPizza = { callbacks: { label: function (c) { const s = c.dataset.data.reduce(function (a, b) { return a + b; }, 0); return ' ' + c.label + ': ' + App.fmt(c.parsed) + ' (' + pct(c.parsed, s) + '%)'; } } };
     const labels = p.doAno.map(function (k) { return FC.MESES_CURTO[FC.parseMes(k).m - 1]; });
-    const tot = p.doAno.map(function (k) { return S.meses[k] ? FC.totaisMes(S, k) : null; });
+    const tot = p.doAno.map(function (k) { return S.meses[k] && !S.meses[k].parcial ? FC.totaisMes(S, k) : null; });
     const real = function (cor) { return p.doAno.map(function (k, i) { return !p.mes || +p.mes === i + 1 ? cor : cor + '44'; }); };
     const eixo = { ticks: { callback: function (v) { return fmtK(v); } }, grid: { color: '#eef1f5' } };
     const semGrade = { grid: { display: false } };
@@ -221,10 +271,10 @@
     }) }, options: { animation: anim, plugins: { tooltip: tip, legend: legenda }, scales: { x: Object.assign({ stacked: true }, semGrade), y: Object.assign({ stacked: true }, eixo) } } };
     if (t.graf === 'cat') {
       const lst = t.dados || [];
-      if (!lst.length) { el.parentNode.innerHTML = '<div class="vazio">Sem gastos neste período</div>'; return; }
+      if (!lst.length) return null;
       cfg = { type: 'doughnut', data: { labels: lst.map(function (x) { return x[0]; }), datasets: [{ data: lst.map(function (x) { return x[1]; }), backgroundColor: lst.map(function (x, i) { return x[0] === 'SEM DETALHE' ? '#cbd2dc' : COR[i % COR.length]; }), borderWidth: 2, hoverOffset: 8 }] },
         options: { animation: { animateRotate: true, duration: 1000 }, cutout: '60%', plugins: { legend: { position: 'right', labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: tipPizza } } };
     }
-    if (cfg) graficos[id] = new Chart(el, cfg);
+    return cfg;
   }
 })();

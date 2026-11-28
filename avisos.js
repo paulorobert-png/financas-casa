@@ -55,7 +55,7 @@
             ev.preventDefault(); ev.stopPropagation();
             const m = App.S.meses[b.dataset.pagarK], ct = m && m.contas.find(function (c) { return c.id === b.dataset.pagarId; });
             if (!ct) return;
-            App.mudar(function () { ct.pago = true; ct.pagoEm = App.hojeISO(); });
+            App.mudar(function () { App.definirPago(ct, true); });
             App.acts.avisos();
           };
         });
@@ -110,11 +110,11 @@
         '<label class="check" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="waAuto"' + (wa.auto !== false ? ' checked' : '') + '> Mensagem automática todo dia às 8h</label></div>' +
         '<div class="linha-btns" style="margin-top:8px"><button class="btn pri" data-act="waSalvar">Salvar</button><button class="btn" data-act="waTestar">Enviar teste agora</button>' +
         (notifSuportada() ? '<button class="btn" data-act="notifAtivar">🔔 ' + (Notification.permission === 'granted' ? 'Avisos do navegador ativos' : 'Ativar avisos do navegador') + '</button>' : '') + '</div>' +
-        '<p class="nota" style="margin-top:8px">Status do automático: ' + (sync ? (wa.fone && wa.apikey ? '<b class="pos">pronto</b> (falta só o passo 3, uma vez)' : 'falta o telefone e a chave') : '<b class="neg">ligue a sincronização acima</b> (o robô lê seus dados do Gist)') + '</p>' +
+        '<p class="nota" style="margin-top:8px">Status do automático: ' + (sync ? (wa.fone && wa.apikey ? (wa.auto !== false ? '<b class="pos">ativo, todo dia às 8h</b>' : 'desligado') : 'falta o telefone e a chave (passos 1 e 2)') : '<b class="neg">ligue a sincronização acima</b> (o robô lê seus dados do Gist)') + '</p>' +
         '<details><summary><b>Como ativar (1 vez)</b></summary><ol class="nota">' +
         '<li>Abra <a href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank" rel="noopener">callmebot.com</a>, salve o número do CallMeBot nos contatos e mande para ele, pelo WhatsApp, a frase <code>I allow callmebot to send me messages</code>. Ele responde com a sua <b>apikey</b>.</li>' +
         '<li>Cole seu número e a apikey aqui, salve e toque em <b>Enviar teste agora</b>.</li>' +
-        '<li>Com a sincronização ligada, o robô do GitHub (todo dia às 8h) lê seus dados e manda a lista do que vence. Me avise que eu ligo o robô para você.</li>' +
+        '<li>Pronto: com a sincronização ligada, o robô do GitHub manda todo dia às 8h a lista do que está vencido ou vencendo (só quando tem algo).</li>' +
         '</ol><p class="nota">A mensagem passa pelo serviço gratuito CallMeBot (nome da conta, valor e data). O telefone e a chave ficam só nos seus aparelhos e no seu Gist secreto, nunca no site.</p></details></div>';
     }
   };

@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const FC = window.FC;
-  const CHAVE = 'financasCasa.v2';
-  const CHAVE_ANT = 'financasCasa.v1';
+  const CHAVE = 'financasCasa.v3';
+  const CHAVE_ANT = 'financasCasa.v2';
   const CHAVE_UI = 'financasCasa.ui';
 
   const App = window.App = { S: null, cur: FC.hojeKey(), tab: 'mes', ui: {}, views: {}, acts: {}, chg: {} };
@@ -91,6 +91,7 @@
     const bt = opts.botoes || [{ txt: 'Fechar' }];
     const esq = bt.filter(function (b) { return b.esq; }), dir = bt.filter(function (b) { return !b.esq; });
     function htmlBtn(b) { return '<button type="' + (b.principal ? 'submit' : 'button') + '" class="btn ' + (b.cls || '') + '" data-mi="' + bt.indexOf(b) + '">' + App.esc(b.txt) + '</button>'; }
+    form.classList.toggle('largo', !!opts.largo);
     form.innerHTML = '<h2>' + App.esc(opts.titulo || '') + '</h2>' + (opts.corpo || '') +
       '<div class="rodape"><div class="esq">' + esq.map(htmlBtn).join('') + '</div>' + dir.map(htmlBtn).join('') + '</div>';
     fundo.hidden = false;
@@ -170,13 +171,31 @@
   };
 
   // Decifra o histórico embutido (dados.js) com a senha. AES-GCM + PBKDF2 (Web Crypto).
+  const b64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
+  async function chaveCofre(senha) {
+    const d = window.DADOS_CRIPT;
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(d.salt), iterations: d.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  }
+  async function decifrar(chave, iv, ct) {
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(iv) }, chave, b64(ct))));
+  }
   App.abrirCofre = async function (senha) {
     const d = window.DADOS_CRIPT;
-    const b64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
-    const chave = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(d.salt), iterations: d.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    const txt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(d.iv) }, chave, b64(d.ct));
-    return JSON.parse(new TextDecoder().decode(txt));
+    return decifrar(await chaveCofre(senha), d.iv, d.ct);
+  };
+  // Chave da sincronização (token só de Gist + ID do Gist), cifrada com a mesma senha
+  App.abrirSync = async function (senha) {
+    const d = window.DADOS_CRIPT;
+    if (!d || !d.sync) return null;
+    return decifrar(await chaveCofre(senha), d.sync.iv, d.sync.ct);
+  };
+  App.conectarComSenha = async function (senha) {
+    const cfg = await App.abrirSync(senha);
+    if (!cfg || !window.Sync) return false;
+    window.Sync.conectar(cfg.token, cfg.gistId);
+    await window.Sync.baixar();
+    return true;
   };
   App.ligarCofre = function () {
     const f = document.getElementById('formCofre');
@@ -184,11 +203,14 @@
     f.onsubmit = async function (ev) {
       ev.preventDefault();
       const bt = f.querySelector('button'); bt.disabled = true; bt.textContent = 'Abrindo…';
+      const senhaDigitada = f.senha.value;
       try {
-        const S = await App.abrirCofre(f.senha.value);
+        const S = await App.abrirCofre(senhaDigitada);
         App.cur = FC.hojeKey(); App.tab = 'mes';
         App.substituirEstado(S, false, 'Histórico da planilha aberto neste aparelho (' + Object.keys(S.meses).length + ' meses)');
         App.toast('Histórico carregado: ' + Object.keys(S.meses).length + ' meses');
+        // já conecta a sincronização e baixa a versão mais recente dos outros aparelhos
+        App.conectarComSenha(senhaDigitada).then(function (ok) { if (ok) App.toast('Sincronizado com seus outros aparelhos'); }).catch(function () { /* fica local */ });
       } catch (e) {
         bt.disabled = false; bt.textContent = '🔓 Abrir meu histórico';
         App.toast(window.isSecureContext === false ? 'Abra pelo link https do site' : 'Senha incorreta');
@@ -242,6 +264,13 @@
       '<circle class="prog" cx="60" cy="60" r="' + r + '" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - p)).toFixed(1) + '"/></svg>' +
       '<div class="anel-centro"><b>' + feitos + '<span class="mut" style="font-size:.55em">/' + total + '</span></b><small>' + App.esc(rotulo) + '</small></div></div>';
   };
+  // Paga/desfaz uma conta. Parcela de carro/empréstimo atualiza também o cronograma.
+  App.definirPago = function (ct, pago) {
+    const data = pago ? App.hojeISO() : null;
+    const f = ct.tipo === 'fin' && ct.parcN ? FC.acharFin(App.S, ct.refId) : null;
+    if (f && f.parcelas) FC.marcarParcela(App.S, f, ct.parcN, pago, data);
+    ct.pago = !!pago; ct.pagoEm = data;
+  };
   App.kpisHTML = function (t) {
     return '<div class="kpis">' +
       '<div class="kpi ent"><small>Entradas</small><b class="pos">' + App.fmt(t.entradas) + '</b></div>' +
@@ -282,7 +311,8 @@
         '<div class="valor pos">' + App.fmt(e.valor) + '</div><span></span></div>';
     }).join('') || '<div class="vazio">Nenhuma entrada neste mês</div>';
 
-    return '<div class="hero">' +
+    const aviso = m.parcial ? '<div class="lembrete" style="margin-bottom:12px">📌 Neste mês a planilha só tem os cartões de crédito (as outras contas e as entradas não foram anotadas).</div>' : '';
+    return aviso + '<div class="hero">' +
       '<div class="card anel-box">' + App.anelHTML(t.qtdPagas, t.qtd, 'contas pagas') + '</div>' +
       App.kpisHTML(t) + proximoHTML(S, k, m, abertas, t) + '</div>' +
       '<div class="mes-3">' +
@@ -313,8 +343,8 @@
     const m = App.mes(), ct = m.contas.find(function (c) { return c.id === el.dataset.id; });
     if (!ct) return;
     const nome = FC.rotuloConta(App.S, App.cur, ct);
-    App.mudar(function () { ct.pago = !ct.pago; ct.pagoEm = ct.pago ? App.hojeISO() : null; });
-    if (ct.pago) App.toast(nome + ' foi para Pagas', { txt: 'Desfazer', fn: function () { App.mudar(function () { ct.pago = false; ct.pagoEm = null; }); } });
+    App.mudar(function () { App.definirPago(ct, !ct.pago); });
+    if (ct.pago) App.toast(nome + ' foi para Pagas', { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirPago(ct, false); }); } });
   };
 
   App.acts.novaConta = function () {

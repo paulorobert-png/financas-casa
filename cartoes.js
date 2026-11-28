@@ -77,7 +77,7 @@
     return '<div class="cartao-tabs">' + abas + '</div>' +
       '<div class="mes-layout" style="margin-top:12px">' +
       '<div class="col-esq">' +
-      '<div class="card"><h3>Fatura</h3>' + fatura + '</div>' +
+      '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + cart.id + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
       '<div class="card"><h3>Novo lançamento</h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
       '<div class="form-linha l3"><label class="campo"><span>Descrição</span><input name="desc" list="listaDesc" placeholder="Ex.: Loovi, Mercado Extra" required></label>' +
       '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
@@ -91,9 +91,9 @@
       '</div>' +
       '<div class="col-esq"><div class="card"><h3>Lançamentos <span class="cont">' + (lanc.length + (ct && ct.ajuste ? 1 : 0)) + '</span><span class="dir"><b class="mono">' + App.fmt(total) + '</b></span></h3>' +
       (ct && ct.ajuste ? '<div class="secao-tit">Da planilha<span class="dir">' + App.fmt(ct.ajuste) + '</span></div><div class="lista">' +
-        '<div class="item sem-data clic" data-act="editarAjuste" data-id="' + ct.id + '"><div style="min-width:0"><div class="nome">Fatura ' + App.esc(cart.nome) + ' ' + FC.nomeMesCurto(k) + '</div><div class="sub"><span class="tag">SEM DETALHE</span><span>valor total trazido da planilha</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div></div>' : '') +
+        '<div class="item sem-data clic" data-act="editarAjuste" data-id="' + ct.id + '"><div style="min-width:0"><div class="nome">Fatura ' + App.esc(cart.nome) + ' ' + FC.nomeMesCurto(k) + '</div><div class="sub"><span class="tag">SEM DETALHE</span><span>diferença entre o total da planilha e os gastos anotados</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div></div>' : '') +
       (lanc.length ? grupo('📌 Fixas', fixas) + grupo('🔁 Parceladas', parc) + grupo('🛒 À vista', vista) : (ct && ct.ajuste ? '' : '<div class="vazio">Nenhum lançamento neste mês.</div>')) +
-      '</div>' + historicoCartao(S, cart, k) + '</div></div>';
+      '</div>' + proximaFatura(S, cart, k) + '</div></div>';
   };
 
   // Todas as faturas do cartão, mês a mês (planilha + o que for lançado)
@@ -107,13 +107,57 @@
       if (!v && !nl && k > kAtual) return '';
       tot += v; n++; if (ct.pago) totPago += v;
       const st = ct.pago ? '<span class="tag ok">paga</span>' : (ct.venc && ct.venc < hoje ? '<span class="tag bad">vencida</span>' : '<span class="tag">aberta</span>');
-      return '<tr class="clic' + (k === kAtual ? ' atual' : '') + '" data-act="irMes" data-k="' + k + '"><td><b>' + FC.nomeMesCurto(k) + '</b></td><td>' + App.dataBR(ct.venc) + '</td><td class="num">' + App.fmt(v) + '</td>' +
+      return '<tr class="clic' + (k === kAtual ? ' atual' : '') + '" data-fat="' + k + '"><td><b>' + FC.nomeMesCurto(k) + '</b></td><td>' + App.dataBR(ct.venc) + '</td><td class="num">' + App.fmt(v) + '</td>' +
         '<td class="num">' + (nl ? nl + ' lanç.' : (ct.ajuste ? 'planilha' : '-')) + '</td><td>' + st + '</td></tr>';
     }).join('');
-    return '<div class="card"><h3>Histórico do ' + App.esc(cart.nome) + ' <span class="cont">' + n + ' faturas</span><span class="dir"><span class="nota">total</span><b class="mono">' + App.fmt(tot) + '</b></span></h3>' +
-      '<div class="tabela-wrap" style="max-height:420px;overflow:auto"><table class="tab"><thead><tr><th>Mês</th><th>Venc.</th><th class="num">Fatura</th><th class="num">Detalhe</th><th>Status</th></tr></thead><tbody>' +
+    return '<p class="nota">' + n + ' faturas · total <b class="mono">' + App.fmt(tot) + '</b> · toque numa fatura para ver os gastos</p>' +
+      '<div class="tabela-wrap" style="max-height:60vh;overflow:auto"><table class="tab"><thead><tr><th>Mês</th><th>Venc.</th><th class="num">Fatura</th><th class="num">Detalhe</th><th>Status</th></tr></thead><tbody>' +
       (linhas || '<tr><td colspan="5" class="mut">Sem faturas</td></tr>') + '</tbody>' +
-      (n ? '<tfoot><tr class="total"><td colspan="2">Média por fatura</td><td class="num">' + App.fmt(tot / n) + '</td><td class="num">pago</td><td class="num">' + App.fmt(totPago) + '</td></tr></tfoot>' : '') + '</table></div></div>';
+      (n ? '<tfoot><tr class="total"><td colspan="2">Média por fatura</td><td class="num">' + App.fmt(tot / n) + '</td><td class="num">pago</td><td class="num">' + App.fmt(totPago) + '</td></tr></tfoot>' : '') + '</table></div>';
+  }
+  function linhaGasto(l) {
+    const c = l.c;
+    const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
+    return '<div class="item sem-data"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div><div class="sub"><span class="tag">' + App.esc(c.cat || 'OUTROS') + '</span>' + badge + '</div></div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
+  }
+  // Gastos anotados numa fatura (para a tela suspensa)
+  function gastosFatura(S, cart, k) {
+    const ct = contaCartao(S.meses[k], cart.id), lanc = FC.lancamentos(S, cart.id, k);
+    let h = '';
+    if (ct && ct.ajuste) h += '<div class="secao-tit">Da planilha<span class="dir">' + App.fmt(ct.ajuste) + '</span></div><div class="item sem-data"><div style="min-width:0"><div class="nome">Valor total da fatura</div><div class="sub"><span class="tag">SEM DETALHE</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div>';
+    if (lanc.length) h += '<div class="secao-tit">Lançamentos<span class="dir">' + App.fmt(FC.totalLancamentos(S, cart.id, k)) + '</span></div><div class="lista">' + lanc.map(linhaGasto).join('') + '</div>';
+    return h || '<div class="vazio">Nenhum gasto anotado nesta fatura</div>';
+  }
+  App.acts.histFaturas = function (el) {
+    const S = App.S, cart = FC.acharCartao(S, el.dataset.id || App.ui.cartao);
+    if (!cart) return;
+    App.modal({
+      titulo: 'Histórico de faturas · ' + cart.nome, largo: true, corpo: historicoCartao(S, cart, App.cur),
+      aoAbrir: function (f) {
+        f.querySelectorAll('tr[data-fat]').forEach(function (tr) {
+          tr.onclick = function () { abrirFatura(cart, tr.dataset.fat); };
+        });
+      },
+      botoes: [{ txt: 'Fechar', principal: true }]
+    });
+  };
+  function abrirFatura(cart, k) {
+    const S = App.S, ct = contaCartao(S.meses[k], cart.id);
+    App.modal({
+      titulo: cart.nome + ' · ' + FC.nomeMes(k) + ' · ' + App.fmt(ct ? FC.valorConta(S, k, ct) : 0), largo: true,
+      corpo: '<p class="nota">' + (ct ? (ct.pago ? 'Paga em ' + App.dataBR(ct.pagoEm) : 'Vence ' + App.dataBR(ct.venc)) : '') + '</p>' + gastosFatura(S, cart, k),
+      botoes: [
+        { txt: '‹ Voltar', esq: true, acao: function () { setTimeout(function () { App.acts.histFaturas({ dataset: { id: cart.id } }); }, 0); } },
+        { txt: 'Abrir este mês', acao: function () { App.cur = k; App.ui.cartao = cart.id; App.tab = 'cartoes'; setTimeout(function () { App.render(); window.scrollTo(0, 0); }, 0); } },
+        { txt: 'Fechar', cls: 'pri', principal: true }
+      ]
+    });
+  }
+  // O que já vai entrar na próxima fatura (parcelas que continuam e fixas)
+  function proximaFatura(S, cart, k) {
+    const prox = FC.addMes(k, 1), lanc = FC.lancamentos(S, cart.id, prox);
+    return '<div class="card"><h3>Próxima fatura · ' + FC.nomeMesCurto(prox) + ' <span class="cont">' + lanc.length + '</span><span class="dir"><b class="mono">' + App.fmt(FC.totalLancamentos(S, cart.id, prox)) + '</b></span></h3>' +
+      (lanc.length ? '<div class="lista">' + lanc.map(linhaGasto).join('') + '</div>' : '<div class="vazio">Nenhuma parcela ou fixa para o próximo mês ainda</div>') + '</div>';
   }
   App.acts.irMes = function (el) { App.cur = el.dataset.k; App.render(); window.scrollTo(0, 0); };
   App.acts.editarAjuste = function (el) {
@@ -285,7 +329,8 @@
           return;
         }
         c.desc = desc; c.cat = d.cat; c.valor = v; c.cartaoId = d.cartaoId;
-        if (p) {
+        if (p && c.soMes) { c.pIni = p.ini; c.pTotal = p.total; }
+        else if (p) {
           c.pTotal = p.total;
           let ini = p.ini - FC.difMes(c.inicio, k);
           if (ini < 1) { c.inicio = FC.addMes(c.inicio, 1 - ini); ini = 1; }

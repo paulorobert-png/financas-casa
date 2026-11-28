@@ -20,6 +20,8 @@ jobs:
       - name: Enviar lembrete das contas
         env:
           GIST_ID: ${{ secrets.GIST_ID }}
+          WA_FONE: ${{ secrets.WA_FONE }}
+          WA_APIKEY: ${{ secrets.WA_APIKEY }}
         run: node ferramentas/lembrete-whatsapp.js
       # O GitHub desliga agendamentos de repositórios sem commits há 60 dias; isto mantém ligado.
       - name: Manter o agendamento ativo

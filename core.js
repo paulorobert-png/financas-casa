@@ -125,7 +125,38 @@
     if (!fin.totalParcelas) return true;
     return finNumero(S, fin, k) <= fin.totalParcelas;
   }
+  // Financiamento com cronograma (parcelas da planilha): a parcela do mês k é a que vence quando as contas de k são pagas
+  function finParcelaDoMes(S, fin, k) {
+    if (!fin.parcelas) return null;
+    const alvo = addMes(k, (S && S.vencOffset) || 0);
+    return fin.parcelas.find(function (p) { return !p.antecipada && p.venc && p.venc.slice(0, 7) === alvo; }) || null;
+  }
+  // Marca/desmarca uma parcela no cronograma e na conta do mês correspondente (os dois ficam iguais)
+  function marcarParcela(S, fin, n, pago, data) {
+    const p = (fin.parcelas || []).find(function (x) { return x.n === n; });
+    if (p) {
+      p.pago = !!pago; p.pagoEm = pago ? (data || p.pagoEm || p.venc) : null;
+      if (!pago) p.antecipada = false;
+    }
+    for (const it of finInstancias(S, fin)) if (it.ct.parcN === n) { it.ct.pago = !!pago; it.ct.pagoEm = pago ? (data || it.ct.pagoEm || it.ct.venc) : null; }
+  }
+  function finResumoCrono(S, fin) {
+    const ps = fin.parcelas, pagas = ps.filter(function (p) { return p.pago; }), abertas = ps.filter(function (p) { return !p.pago; });
+    const soma = function (a) { return r2(a.reduce(function (s, p) { return s + (Number(p.valor) || 0); }, 0)); };
+    const ent = fin.entrada && fin.entrada.pago ? Number(fin.entrada.valor) || 0 : 0;
+    const valorPago = r2(soma(pagas) + ent), valorRestante = soma(abertas);
+    const ultima = abertas.length ? abertas[abertas.length - 1] : pagas[pagas.length - 1];
+    return {
+      pagas: pagas.length, pagasSistema: pagas.length, total: ps.length, restantes: abertas.length,
+      valorPago: valorPago, valorRestante: valorRestante, valorTotal: r2(valorPago + valorRestante), valorEntrada: ent,
+      pct: ps.length ? Math.min(100, Math.round(pagas.length / ps.length * 1000) / 10) : null,
+      quitacao: ultima && ultima.venc ? ultima.venc.slice(0, 7) : null,
+      antecipadas: ps.filter(function (p) { return p.antecipada; }), proxima: abertas[0] || null,
+      instancias: finInstancias(S, fin), cronograma: true
+    };
+  }
   function finResumo(S, fin) {
+    if (fin.parcelas && fin.parcelas.length) return finResumoCrono(S, fin);
     const inst = finInstancias(S, fin);
     let pagasSis = 0, valorSis = 0, primeiraAberta = null, ultimaPaga = null;
     for (const it of inst) {
@@ -156,6 +187,8 @@
   // Retorna o nº da parcela da compra no mês k (0 = fixa), ou null se ela não aparece nesse mês.
   function compraEm(c, k) {
     if (c.pular && c.pular[k]) return null;
+    // lançamento trazido da planilha: vale só no mês em que foi anotado (guarda o nº da parcela daquele mês)
+    if (c.soMes) return k === c.inicio ? (c.pIni || 1) : null;
     if (c.fixo) return noIntervalo(k, c.inicio, c.fim) ? 0 : null;
     const d = difMes(c.inicio, k);
     if (d < 0) return null;
@@ -187,6 +220,7 @@
     if (ct.tipo === 'fin') {
       const f = acharFin(S, ct.refId);
       if (!f) return ct.nome;
+      if (f.parcelas && ct.parcN) return f.nome + ' ' + ct.parcN + '/' + f.parcelas.length;
       return f.nome + ' ' + finNumero(S, f, k) + '/' + (f.totalParcelas || '?');
     }
     if (ct.modeloId) {
@@ -244,6 +278,12 @@
     }
     for (const fin of S.financiamentos) {
       const tem = m.contas.some(function (c) { return c.tipo === 'fin' && c.refId === fin.id; });
+      if (fin.parcelas) {
+        const p = noIntervalo(k, fin.inicio, fin.fim) ? finParcelaDoMes(S, fin, k) : null;
+        if (p && !tem && !exc['f:' + fin.id]) m.contas.push({ id: uid(), tipo: 'fin', refId: fin.id, parcN: p.n, nome: fin.nome, valor: r2(p.valor), venc: p.venc, pago: !!p.pago, pagoEm: p.pagoEm || null });
+        else if (!p && tem) m.contas = m.contas.filter(function (c) { return !(c.tipo === 'fin' && c.refId === fin.id && !c.pago); });
+        continue;
+      }
       if (tem) {
         if (!noIntervalo(k, fin.inicio, fin.fim) || (fin.totalParcelas && finNumero(S, fin, k) > fin.totalParcelas))
           m.contas = m.contas.filter(function (c) { return !(c.tipo === 'fin' && c.refId === fin.id && !c.pago); });
@@ -475,8 +515,15 @@
   function ehCartao(nome) { return /cart[aã]o|nubank|mercado\s*livre|amazon|bradesco|ita[uú]|santander|c6|inter\b|picpay|neon|ourocard|credicard|porto/i.test(nome); }
   function ehFin(nome) { return /^(carro|moto|empr[eé]stimo|financiamento)\b/i.test(normNome(nome)); }
 
-  function importarPlanilhaCSV(text, anterior) {
-    const rows = parseCSV(text);
+  // nomes escritos de jeitos diferentes na planilha
+  function canonNome(n) {
+    const t = normNome(n);
+    if (/^b[r]?adesco/i.test(t)) return 'Bradesco';
+    if (/^dizimo/i.test(t)) return t;
+    return t;
+  }
+  function importarPlanilhaCSV(text, anterior) { return importarPlanilhaRows(parseCSV(text), anterior); }
+  function importarPlanilhaRows(rows, anterior) {
     const blocos = [];
     let b = null;
     for (let i = 0; i < rows.length; i++) {
@@ -545,7 +592,7 @@
       if (bl.saiNomes) {
         const lim = limiteCols(bl.saiNomes);
         for (let c = 1; c < lim; c++) {
-          const nome = normNome(bl.saiNomes[c]);
+          const nome = canonNome(bl.saiNomes[c]);
           const v = parseValor(bl.saiVals[c]);
           if (!nome || v == null) continue;
           const pago = bl.pagos ? /^(true|verdadeiro)$/i.test(String(bl.pagos[c]).trim()) : false;
@@ -602,13 +649,13 @@
     estadoVazio: estadoVazio, normalizarEstado: normalizarEstado, chavesMeses: chavesMeses,
     parcelaModelo: parcelaModelo, modeloValido: modeloValido,
     acharModeloConta: acharModeloConta, acharModeloEntrada: acharModeloEntrada, acharCartao: acharCartao, acharFin: acharFin,
-    finValido: finValido, finNumero: finNumero, finResumo: finResumo,
+    finValido: finValido, finNumero: finNumero, finResumo: finResumo, finParcelaDoMes: finParcelaDoMes, marcarParcela: marcarParcela,
     compraEm: compraEm, lancamentos: lancamentos, totalLancamentos: totalLancamentos,
     valorConta: valorConta, rotuloConta: rotuloConta, grupoConta: grupoConta, nomeEntrada: nomeEntrada,
     preencherMes: preencherMes, garantirMes: garantirMes, reconciliar: reconciliar, propagarValorModelo: propagarValorModelo,
     totaisMes: totaisMes, aluguelLiquido: aluguelLiquido,
     diasEntre: diasEntre, urgencia: urgencia, pendencias: pendencias, textoLembrete: textoLembrete, diffEstado: diffEstado, brl: brl,
-    parseCSV: parseCSV, importarPlanilhaCSV: importarPlanilhaCSV
+    parseCSV: parseCSV, importarPlanilhaCSV: importarPlanilhaCSV, importarPlanilhaRows: importarPlanilhaRows
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.FC = API;
