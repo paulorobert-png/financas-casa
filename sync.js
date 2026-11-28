@@ -10,6 +10,35 @@
   try { Sync.cfg = JSON.parse(localStorage.getItem(CHAVE) || '{}') || {}; } catch (e) { Sync.cfg = {}; }
   if (Sync.cfg.auto == null) Sync.cfg.auto = true;
 
+  // Modo visualização: só o ID do Gist (Gist secreto pode ser lido sem token; gravar não dá)
+  Sync.conectarLeitura = function (gistId) {
+    Sync.cfg = { gistId: gistId, leitura: true, auto: true, remotoEm: 0 };
+    Sync.salvarCfg();
+  };
+  let lendo = false;
+  Sync.baixarLeitura = async function (forcar) {
+    const App = window.App;
+    if (!Sync.cfg.leitura || !Sync.cfg.gistId || lendo) return false;
+    lendo = true;
+    try {
+      Sync.setStatus('pend', 'Atualizando…');
+      // o GitHub guarda por ~1 min a resposta de quem lê sem chave: o parâmetro de tempo pede sempre a versão mais nova
+      const r = await fetch(API + '/gists/' + encodeURIComponent(Sync.cfg.gistId) + '?_=' + Date.now(), { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+      if (!r.ok) throw new Error('GitHub ' + r.status);
+      const g = await r.json(), f = g.files && g.files[ARQ];
+      if (!f) throw new Error('sem dados');
+      const txt = f.truncated && f.raw_url ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
+      const rem = JSON.parse(txt);
+      if (rem.config) delete rem.config.wa; // telefone e chave do WhatsApp não ficam no aparelho de visualização
+      if (forcar || !App.S || (rem.atualizadoEm || 0) !== (App.S.atualizadoEm || 0)) App.substituirEstado(rem, false);
+      Sync.cfg.ultimo = Date.now(); Sync.salvarCfg();
+      Sync.setStatus('ok', 'Atualizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+      return true;
+    } catch (e) {
+      Sync.setStatus('erro', 'Não consegui atualizar: ' + e.message);
+      return false;
+    } finally { lendo = false; }
+  };
   Sync.conectar = function (token, gistId) {
     Sync.cfg = { token: token, gistId: gistId, auto: true, remotoEm: 0, viaSenha: true };
     Sync.salvarCfg();
@@ -24,7 +53,7 @@
       b.className = 'live ' + ({ ok: 'ok', pend: 'pend', erro: 'erro' }[st] || '');
       b.title = msg;
       const sp = b.querySelector('span');
-      if (sp) sp.textContent = { ok: 'SYNC', pend: 'ENVIANDO', erro: 'ERRO' }[st] || 'LOCAL';
+      if (sp) sp.textContent = Sync.cfg.leitura ? (st === 'erro' ? 'ERRO' : 'LEITURA') : ({ ok: 'SYNC', pend: 'ENVIANDO', erro: 'ERRO' }[st] || 'LOCAL');
     }
     const el = document.getElementById('syncMsg');
     if (el) el.textContent = msg;
@@ -162,6 +191,7 @@
 
   let t = null;
   Sync.agendar = function () {
+    if (Sync.cfg.leitura) return;
     if (!Sync.configurado() || !Sync.cfg.auto) { if (Sync.configurado()) Sync.setStatus('pend', 'Alterações não enviadas'); return; }
     Sync.setStatus('pend', 'Alterações a enviar…');
     clearTimeout(t); t = setTimeout(function () { Sync.enviar(); }, 2500);
@@ -169,6 +199,7 @@
 
   let ultimaVerif = 0;
   document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && Sync.cfg.leitura && Date.now() - ultimaVerif > 20000) { ultimaVerif = Date.now(); Sync.baixarLeitura(); return; }
     if (document.visibilityState === 'visible' && Sync.configurado() && Sync.cfg.auto && Date.now() - ultimaVerif > 20000) {
       ultimaVerif = Date.now(); Sync.baixar();
     }
@@ -179,6 +210,11 @@
   });
 
   Sync.iniciar = function () {
+    if (Sync.cfg.leitura) {
+      ultimaVerif = Date.now(); Sync.baixarLeitura();
+      setInterval(function () { if (document.visibilityState === 'visible') Sync.baixarLeitura(); }, 5 * 60 * 1000);
+      return;
+    }
     if (Sync.configurado()) { Sync.setStatus('ok', 'Conectado'); if (Sync.cfg.auto) { ultimaVerif = Date.now(); Sync.baixar(); } }
     else Sync.setStatus('off', 'Sincronização desligada');
   };

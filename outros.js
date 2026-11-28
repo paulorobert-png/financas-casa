@@ -209,7 +209,21 @@
   };
 
   // ================= Ajustes =================
+  // Modo visualização: Ajustes mostra só o status e o botão de sair
+  App.acts.atualizarLeitura = function () { window.Sync.baixarLeitura(true).then(function (ok) { if (ok) App.toast('Atualizado'); }); };
+  App.acts.sairLeitura = function () {
+    App.confirmar('Sair do modo visualização neste aparelho?', function () { App.sairLeitura(); }, 'Sair');
+  };
+  const ajustesEdicao = function () { return ajustesCompleto(); };
   App.views.ajustes = function () {
+    if (!App.leitura) return ajustesEdicao();
+    const c = window.Sync.cfg, ult = c.ultimo ? new Date(c.ultimo).toLocaleString('pt-BR') : '—';
+    return '<div class="grade g2"><div class="card"><h3>Modo visualização</h3>' +
+      '<p><span class="tag blue">somente leitura</span></p>' +
+      '<p class="nota" id="syncMsg">' + App.esc(window.Sync.msg) + ' · última atualização: ' + ult + '</p>' +
+      '<div class="linha-btns"><button class="btn pri" data-act="atualizarLeitura">🔄 Atualizar agora</button><button class="btn perigo" data-act="sairLeitura">Sair</button></div></div></div>';
+  };
+  function ajustesCompleto() {
     const S = App.S, k = App.cur;
     const ativo = function (m) { return !m.fim || m.fim >= k; };
     const contas = S.modelos.contas.filter(ativo).map(function (m) {

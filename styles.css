@@ -649,3 +649,14 @@ details.dobra > summary h3 .dir { flex-wrap: nowrap; white-space: nowrap; }
   .blocos .item > .btn-pagar { align-self: end; }
   .blocos .item > .valor { align-self: center; }
 }
+
+/* ================= modo visualização (senha de leitura) ================= */
+body.leitura .fab, body.leitura .btn-pagar, body.leitura [data-pagar-id],
+body.leitura [data-act="novaConta"], body.leitura [data-act="novaEntrada"], body.leitura [data-act="novoCartao"], body.leitura [data-act="editarCartao"],
+body.leitura [data-act="editarAjuste"].btn, body.leitura [data-act="incluirFatura"], body.leitura [data-act="novoFin"], body.leitura [data-act="editarFin"],
+body.leitura [data-act="pagar"], body.leitura [data-act="taxaAdd"], body.leitura [data-act="taxaDel"], body.leitura [data-act="aluguelAplicar"],
+body.leitura [data-act="novaCat"], body.leitura .card:has(#formCompra), body.leitura #btnWa, body.leitura #btnCfgWa, body.leitura #btnNotif { display: none !important; }
+body.leitura [data-chg="aluguelFixo"], body.leitura [data-chg="taxaNome"], body.leitura [data-chg="taxaValor"] { pointer-events: none; background: #f6f8fb; border-color: var(--line); }
+body.leitura .item.clic:hover { transform: none; }
+body.leitura .live { color: #9fc2ff; border-color: rgba(159,194,255,.45); }
+body.leitura .live i { background: #5b9bff; }

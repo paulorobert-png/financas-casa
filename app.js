@@ -20,7 +20,16 @@
   App.mes = function () { return FC.garantirMes(App.S, App.cur); };
 
   // ---------- persistência ----------
+  const CHAVE_MODO = 'financasCasa.modo';
+  // Modo visualização (senha de leitura): vê tudo, não altera nada
+  App.leitura = false;
+  App.definirLeitura = function (sim) {
+    App.leitura = !!sim;
+    document.body.classList.toggle('leitura', App.leitura);
+    try { if (sim) localStorage.setItem(CHAVE_MODO, 'leitura'); else localStorage.removeItem(CHAVE_MODO); } catch (e) { /* sem espaço */ }
+  };
   App.carregar = function () {
+    try { if (localStorage.getItem(CHAVE_MODO) === 'leitura') App.definirLeitura(true); } catch (e) { /* ignore */ }
     let S = null;
     try { S = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { S = null; }
     App.S = S ? FC.normalizarEstado(S) : null;
@@ -62,6 +71,7 @@
   }
   // Executa uma alteração, registra o que mudou, salva e redesenha
   App.mudar = function (fn) {
+    if (App.leitura) { App.toast('Somente visualização'); return; }
     let antes = null;
     try { antes = copiaSemLog(App.S); } catch (e) { antes = null; }
     fn(App.S);
@@ -253,6 +263,27 @@
     if (!d || !d.sync) return null;
     return decifrar(await chaveCofre(senha), d.sync.iv, d.sync.ct);
   };
+  App.abrirLeitura = async function (senha) {
+    const d = window.DADOS_CRIPT;
+    if (!d || !d.leitura) return null;
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+    const chave = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(d.leitura.salt), iterations: d.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    return decifrar(chave, d.leitura.iv, d.leitura.ct);
+  };
+  App.entrarLeitura = async function (cfg) {
+    App.definirLeitura(true);
+    window.Sync.conectarLeitura(cfg.gistId);
+    const ok = await window.Sync.baixarLeitura(true);
+    if (!ok) throw new Error('rede');
+    App.cur = FC.hojeKey(); App.tab = 'mes'; App.render(); window.scrollTo(0, 0);
+    App.toast('Modo visualização');
+  };
+  App.sairLeitura = function () {
+    App.definirLeitura(false);
+    try { localStorage.removeItem(CHAVE); localStorage.removeItem('financasCasa.sync'); } catch (e) { /* ignore */ }
+    window.Sync.cfg = { auto: true };
+    App.S = null; App.tab = 'mes'; App.render();
+  };
   App.conectarComSenha = async function (senha) {
     const cfg = await App.abrirSync(senha);
     if (!cfg || !window.Sync) return false;
@@ -275,8 +306,18 @@
         // já conecta a sincronização e baixa a versão mais recente dos outros aparelhos
         App.conectarComSenha(senhaDigitada).then(function (ok) { if (ok) App.toast('Sincronizado com seus outros aparelhos'); }).catch(function () { /* fica local */ });
       } catch (e) {
-        bt.disabled = false; bt.textContent = '🔓 Abrir meu histórico';
-        App.toast(window.isSecureContext === false ? 'Abra pelo link https do site' : 'Senha incorreta');
+        // não é a senha principal: tenta a senha de visualização
+        try {
+          const cfg = await App.abrirLeitura(senhaDigitada);
+          if (!cfg) throw new Error('sem leitura');
+          bt.textContent = 'Carregando…';
+          await App.entrarLeitura(cfg);
+          return;
+        } catch (e2) {
+          App.definirLeitura(false);
+          bt.disabled = false; bt.textContent = '🔓 Abrir meu histórico';
+          App.toast(window.isSecureContext === false ? 'Abra pelo link https do site' : (e2 && e2.message === 'rede' ? 'Sem internet para carregar os dados' : 'Senha incorreta'));
+        }
       }
     };
   };
@@ -504,6 +545,11 @@
       '<div><div class="conf-valor">' + App.fmt(v) + '</div><div class="sub">' + st + '</div></div></div>' +
       '<p class="conf-pergunta">' + (ct.pago ? 'Desfazer o pagamento desta conta?' : 'Você já pagou esta conta?') + '</p>';
     const editar = { txt: ct.tipo === 'cartao' ? '💳 Ver fatura' : '✎ Editar', cls: 'peq', esq: true, acao: function () { setTimeout(function () { App.acts.editarConta(el); }, 30); } };
+    if (App.leitura) {
+      App.modal({ titulo: nome, folha: true, corpo: corpo.replace(/<p class="conf-pergunta">[\s\S]*?<\/p>/, ''),
+        botoes: (ct.tipo === 'cartao' ? [{ txt: '💳 Ver fatura', cls: 'grande', acao: function () { App.ui.cartao = ct.refId; App.tab = 'cartoes'; setTimeout(function () { App.render(); window.scrollTo(0, 0); }, 0); } }] : []).concat([{ txt: 'Fechar', cls: 'pri grande', principal: true }]) });
+      return;
+    }
     App.modal({
       titulo: nome, folha: true, corpo: corpo,
       botoes: ct.pago
@@ -670,14 +716,18 @@
   App.acts.comecarZero = function () { App.substituirEstado(FC.estadoVazio(), true, 'Começou do zero'); App.toast('Pronto! Comece adicionando entradas e contas.'); };
 
   // ---------- eventos globais ----------
+  // ações permitidas no modo visualização (o resto é bloqueado)
+  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'selCartao', 'histFaturas', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
   document.addEventListener('click', function (ev) {
     const el = ev.target.closest('[data-act]');
     if (!el || el.closest('#modal')) return;
+    if (App.leitura && LIVRES_LEITURA.indexOf(el.dataset.act) < 0) { ev.preventDefault(); App.toast('Somente visualização'); return; }
     const fn = App.acts[el.dataset.act];
     if (fn) { ev.preventDefault(); fn(el, ev); }
   });
   document.addEventListener('change', function (ev) {
     const el = ev.target.closest('[data-chg]');
+    if (App.leitura && el && ['dashAno', 'hAno', 'hBusca', 'aluguelConta'].indexOf(el.dataset.chg) < 0) { App.toast('Somente visualização'); App.render(); return; }
     if (el && !el.closest('#modal') && App.chg[el.dataset.chg]) App.chg[el.dataset.chg](el, ev);
   });
   document.addEventListener('keydown', function (ev) {
