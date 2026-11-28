@@ -79,7 +79,7 @@
       '<div class="col-esq">' +
       '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + cart.id + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
       '<div class="card"><h3>Novo lançamento</h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
-      '<div class="form-linha l3"><label class="campo"><span>Descrição</span><input name="desc" list="listaDesc" placeholder="Ex.: Loovi, Mercado Extra" required></label>' +
+      '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Vazio = usa a categoria"></label>' +
       '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
       '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5 (vazio = à vista)"></label></div>' +
       '<datalist id="listaDesc">' + descricoesUsadas(S).map(function (d) { return '<option value="' + App.esc(d) + '">'; }).join('') + '</datalist>' +
@@ -188,17 +188,22 @@
   };
 
   function adicionarCompra(f) {
+    return salvarCompra({ desc: f.desc.value, valor: f.valor.value, parc: f.parc.value, fixa: f.fixa.checked, dividir: f.dividir.checked });
+  }
+  // d = { desc, valor, parc, fixa, dividir } (vem do formulário da tela ou da janela do "+")
+  function salvarCompra(d) {
     const S = App.S, k = App.cur;
-    const desc = FC.normNome(f.desc.value);
-    if (!desc) { App.toast('Informe a descrição'); return; }
-    let v = App.lerValor(f.valor.value, 'valor'); if (v == null) return;
-    const fixa = f.fixa.checked;
+    // descrição OU categoria: sem descrição, o lançamento leva o nome da categoria escolhida (ex.: MERCADO)
+    const desc = FC.normNome(d.desc) || App.ui.cat;
+    if (!desc) { App.toast('Escolha uma categoria ou escreva a descrição'); return false; }
+    let v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
+    const fixa = !!d.fixa;
     let p = { ini: 1, total: 1 };
-    if (!fixa && f.parc.value.trim()) {
-      p = FC.parseParcela(f.parc.value);
-      if (!p) { App.toast('Parcela no formato 1/5'); return; }
+    if (!fixa && String(d.parc || '').trim()) {
+      p = FC.parseParcela(d.parc);
+      if (!p) { App.toast('Parcela no formato 1/5'); return false; }
     }
-    if (f.dividir.checked && p.total > 1) v = FC.r2(v / p.total);
+    if (d.dividir && p.total > 1) v = FC.r2(v / p.total);
     const c = { id: FC.uid(), cartaoId: App.ui.cartao, desc: desc, cat: App.ui.cat, valor: v, inicio: k };
     if (fixa) { c.fixo = true; c.fim = null; } else { c.pIni = p.ini; c.pTotal = p.total; }
     App.mudar(function () { S.compras.push(c); });
@@ -207,7 +212,39 @@
     });
     const nf = document.getElementById('formCompra');
     if (nf && window.matchMedia('(min-width: 721px)').matches) nf.desc.focus();
+    return true;
   }
+  // Janela de lançamento (celular, botão "+"): escolhe o cartão, a categoria e o valor
+  App.acts.novoLancamento = function () {
+    const S = App.S, k = App.cur;
+    const lista = S.cartoes.filter(function (c) { return FC.noIntervalo(k, c.inicio, c.fim); });
+    if (!lista.length) { App.toast('Crie um cartão primeiro'); return; }
+    if (!lista.some(function (c) { return c.id === App.ui.cartao; })) App.ui.cartao = lista[0].id;
+    if (!App.ui.cat || S.categorias.indexOf(App.ui.cat) < 0) App.ui.cat = S.categorias[0];
+    App.modal({
+      titulo: 'Novo gasto · ' + FC.nomeMesCurto(k), folha: true,
+      corpo: '<div class="chips rolar" id="lcCartoes">' + lista.map(function (c) { return '<button type="button" class="chip' + (c.id === App.ui.cartao ? ' ativo' : '') + '" data-c="' + c.id + '">💳 ' + App.esc(c.nome) + '</button>'; }).join('') + '</div>' +
+        '<label class="campo"><span>Valor</span><input name="valor" class="valor-grande" inputmode="decimal" placeholder="0,00" autofocus></label>' +
+        '<div class="chips" id="lcCats">' + S.categorias.map(function (c) { return '<button type="button" class="chip' + (c === App.ui.cat ? ' ativo' : '') + '" data-cat="' + App.esc(c) + '">' + App.esc(c) + '</button>'; }).join('') + '</div>' +
+        '<div class="form-linha"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Vazio = usa a categoria"></label>' +
+        '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5 (vazio = à vista)"></label></div>' +
+        '<div class="linha-btns"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês</label><label class="check"><input type="checkbox" name="dividir"> Valor é o total (dividir)</label></div>',
+      aoAbrir: function (f) {
+        f.querySelector('#lcCartoes').onclick = function (ev) {
+          const b = ev.target.closest('[data-c]'); if (!b) return; ev.preventDefault();
+          App.ui.cartao = b.dataset.c; f.querySelectorAll('#lcCartoes .chip').forEach(function (x) { x.classList.toggle('ativo', x === b); });
+        };
+        f.querySelector('#lcCats').onclick = function (ev) {
+          const b = ev.target.closest('[data-cat]'); if (!b) return; ev.preventDefault();
+          App.ui.cat = b.dataset.cat; f.querySelectorAll('#lcCats .chip').forEach(function (x) { x.classList.toggle('ativo', x === b); });
+        };
+        setTimeout(function () { const v = f.querySelector('[name=valor]'); if (v) v.focus(); }, 250);
+      },
+      botoes: [{ txt: 'Cancelar', cls: 'grande' }, { txt: 'Adicionar', cls: 'pri grande', principal: true, acao: function (d) {
+        const ok = salvarCompra(d); App.salvarUI(); return ok === false ? false : undefined;
+      } }]
+    });
+  };
 
   App.acts.selCartao = function (el) { App.ui.cartao = el.dataset.id; App.render(); };
   App.acts.selCat = function (el) {

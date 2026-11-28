@@ -33,13 +33,23 @@
     const p = f && f.parcelas.find(function (x) { return x.n === n; });
     if (!p) return;
     const pagar = !p.pago, hoje = App.hojeISO();
-    App.mudar(function (S2) {
-      FC.marcarParcela(S2, f, n, pagar, hoje);
-      // pagar uma parcela que só venceria lá na frente = antecipação (some do mês dela)
-      p.antecipada = !!(pagar && p.venc && p.venc.slice(0, 7) > FC.addMes(hoje.slice(0, 7), 1));
-      FC.reconciliar(S2, FC.chavesMeses(S2)[0]);
+    // a conta do mês M vence em M+1: só é antecipação se vencer depois disso
+    const antecipa = !!(pagar && p.venc && p.venc.slice(0, 7) > FC.addMes(hoje.slice(0, 7), 2));
+    App.modal({
+      titulo: f.nome + ' · ' + n + 'ª parcela', folha: true,
+      corpo: '<div class="conf-conta">' + App.dataBadge(p.venc) + '<div><div class="conf-valor">' + App.fmt(p.valor) + '</div><div class="sub">' +
+        (p.pago ? '<span class="tag ok">paga' + (p.pagoEm ? ' em ' + App.dataBR(p.pagoEm) : '') + '</span>' : '<span class="tag">vence ' + App.dataBR(p.venc) + '/' + p.venc.slice(0, 4) + '</span>') + '</div></div></div>' +
+        '<p class="conf-pergunta">' + (pagar ? (antecipa ? 'Confirmar que você ANTECIPOU esta parcela?' : 'Você já pagou esta parcela?') : 'Desfazer o pagamento desta parcela?') + '</p>',
+      botoes: [{ txt: 'Não', cls: 'grande' }, { txt: pagar ? '✓ Sim, paguei' : 'Sim, desfazer', cls: (pagar ? 'ok' : 'perigo') + ' grande', principal: true, acao: function () {
+        App.mudar(function (S2) {
+          FC.marcarParcela(S2, f, n, pagar, hoje);
+          // pagar uma parcela que só venceria lá na frente = antecipação (some do mês dela)
+          p.antecipada = antecipa;
+          FC.reconciliar(S2, FC.chavesMeses(S2)[0]);
+        });
+        if (pagar) App.toast(f.nome + ' ' + n + 'ª parcela paga' + (antecipa ? ' (antecipada)' : ''));
+      } }]
     });
-    if (pagar) App.toast(f.nome + ' ' + n + 'ª parcela paga' + (p.antecipada ? ' (antecipada)' : ''));
   };
 
   App.views.fin = function () {

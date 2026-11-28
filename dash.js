@@ -181,11 +181,9 @@
     const r = el.getBoundingClientRect();
     const ov = document.createElement('div');
     ov.className = 'zoom-fundo';
-    ov.innerHTML = '<div class="zoom-card" style="--ac:' + t.cor + '"><div class="flip-in">' +
-      '<div class="face frente">' + frenteHTML(t) + '</div>' +
-      '<div class="face verso"><div class="t-tit">' + App.esc(t.tit) + '<span class="nota zoom-per">' + App.esc(rotuloPeriodo) + '</span><button type="button" class="btn peq zoom-x">✕ Fechar</button></div>' +
-      '<div class="zoom-corpo' + (t.tabela ? ' so-tabela' : '') + '">' + (t.tabela ? t.tabela : '<div class="zoom-graf"><canvas id="gz"></canvas></div><div class="zoom-lado tabela-wrap" id="zoomLado"></div>') + '</div></div>' +
-      '</div></div>';
+    const versoHTML = '<div class="t-tit">' + App.esc(t.tit) + '<span class="nota zoom-per">' + App.esc(rotuloPeriodo) + '</span><button type="button" class="btn peq zoom-x">✕ Fechar</button></div>' +
+      '<div class="zoom-corpo' + (t.tabela ? ' so-tabela' : '') + '">' + (t.tabela ? t.tabela : '<div class="zoom-graf"><canvas id="gz"></canvas></div><div class="zoom-lado tabela-wrap" id="zoomLado"></div>') + '</div>';
+    ov.innerHTML = '<div class="zoom-card" style="--ac:' + t.cor + '"><div class="flip-in"><div class="face frente">' + frenteHTML(t) + '</div></div></div>';
     document.body.appendChild(ov);
     document.body.classList.add('com-zoom');
     const card = ov.querySelector('.zoom-card');
@@ -194,6 +192,8 @@
     void card.offsetWidth; // aplica a posição inicial antes de animar
     requestAnimationFrame(function () { ov.classList.add('aberto'); pos(card, alvo()); });
     zoom = { ov: ov, card: card, el: el, t: t, chart: null };
+    // giro: vira até ficar de lado, troca o conteúdo e termina de virar (o texto nunca fica espelhado)
+    girar(card, function () { card.querySelector('.face').className = 'face verso'; card.querySelector('.face').innerHTML = versoHTML; });
     ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('.zoom-x')) fecharZoom(); });
     setTimeout(function () {
       if (!zoom || zoom.t !== t || t.tabela) return;
@@ -206,23 +206,98 @@
       document.getElementById('zoomLado').innerHTML = tabelaDe(cfg);
     }, 560);
   };
+  const MEIO_GIRO = 330;
+  function girar(card, trocar) {
+    const fi = card.querySelector('.flip-in');
+    fi.style.transition = 'transform ' + MEIO_GIRO + 'ms ease-in';
+    fi.style.transform = 'rotateY(90deg)';
+    setTimeout(function () {
+      trocar();
+      fi.style.transition = 'none';
+      fi.style.transform = 'rotateY(-90deg)';
+      void fi.offsetWidth;
+      fi.style.transition = 'transform ' + (MEIO_GIRO + 80) + 'ms cubic-bezier(.2,1.25,.45,1)';
+      fi.style.transform = 'rotateY(0deg)';
+    }, MEIO_GIRO);
+  }
   function fecharZoom() {
     if (!zoom) return;
     const z = zoom; zoom = null;
-    if (z.chart) z.chart.destroy();
+    girar(z.card, function () {
+      if (z.chart) z.chart.destroy();
+      const f = z.card.querySelector('.face'); f.className = 'face frente'; f.innerHTML = frenteHTML(z.t);
+    });
     z.ov.classList.remove('aberto');
     pos(z.card, z.el.getBoundingClientRect());
-    setTimeout(function () { z.ov.remove(); z.el.style.visibility = ''; document.body.classList.remove('com-zoom'); }, 760);
+    setTimeout(function () { z.ov.remove(); z.el.style.visibility = ''; document.body.classList.remove('com-zoom'); }, 800);
   }
   App.fecharZoom = fecharZoom;
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && zoom) fecharZoom(); });
   window.addEventListener('resize', function () { if (zoom) pos(zoom.card, alvo()); });
   App.desenharDash = function () { if (zoom) fecharZoom(); };
 
+  // Escreve os valores no gráfico (barras, pontos e fatias), sem precisar passar o mouse
+  function rotulos(fmtK) {
+    return {
+      id: 'rotulosFC',
+      afterDatasetsDraw: function (chart) {
+        const ctx = chart.ctx, tipo = chart.config.type, horiz = chart.options.indexAxis === 'y';
+        const empilhado = !!(chart.options.scales && chart.options.scales.x && chart.options.scales.x.stacked);
+        const cel = window.innerWidth <= 720;
+        const fonte = cel ? 11 : 12;
+        ctx.save();
+        ctx.font = '800 ' + fonte + 'px ui-monospace, Consolas, monospace';
+        chart.data.datasets.forEach(function (ds, di) {
+          const meta = chart.getDatasetMeta(di);
+          if (meta.hidden) return;
+          const tot = ds.data.reduce(function (a, b) { return a + (Math.abs(b) || 0); }, 0);
+          meta.data.forEach(function (el, i) {
+            const v = ds.data[i];
+            if (v == null || !v) return;
+            if (tipo === 'doughnut') {
+              const pct = Math.round(v / tot * 100);
+              if (pct < 4) return;
+              const p = el.tooltipPosition();
+              ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+              ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.strokeText(pct + '%', p.x, p.y); ctx.fillText(pct + '%', p.x, p.y);
+              return;
+            }
+            if (horiz) {
+              ctx.fillStyle = '#1d2533'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+              ctx.fillText(App.fmt(v), el.x + 6, el.y);
+              return;
+            }
+            const txt = fmtK(v);
+            if (ds.type === 'line' && (cel || chart.data.datasets.length > 1)) return; // linha junto com barras: os números ficam na tabela
+            if (empilhado && ds.type !== 'line') { // dentro do pedaço, se couber
+              const h = Math.abs(el.base - el.y);
+              if (h < fonte + 4 || el.width < ctx.measureText(txt).width + 4) return;
+              ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+              ctx.fillText(txt, el.x, (el.y + el.base) / 2);
+              return;
+            }
+            ctx.fillStyle = ds.type === 'line' ? '#232F3E' : '#1d2533';
+            const w = ctx.measureText(txt).width;
+            const acima = v >= 0 || ds.type === 'line';
+            if (ds.type !== 'line' && el.width && el.width < w + 2) { // barra estreita: texto em pé
+              if (cel) return; // no celular não cabe: o valor fica na tabela
+              ctx.save(); ctx.translate(el.x, acima ? el.y - 4 : el.y + 4); ctx.rotate(-Math.PI / 2);
+              ctx.textAlign = acima ? 'left' : 'right'; ctx.textBaseline = 'middle'; ctx.fillText(txt, 0, 0); ctx.restore();
+            } else {
+              ctx.textAlign = 'center'; ctx.textBaseline = acima ? 'bottom' : 'top';
+              ctx.fillText(txt, el.x, acima ? el.y - 4 : el.y + 4);
+            }
+          });
+        });
+        ctx.restore();
+      }
+    };
+  }
   function configGrafico(t) {
     const S = App.S, p = periodo(), r = agregar(S, p.ks), Chart = window.Chart;
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-    Chart.defaults.color = '#5b6474';
+    Chart.defaults.color = '#2b3a50';
+    Chart.defaults.font.size = window.innerWidth <= 720 ? 12 : 13;
     Chart.defaults.maintainAspectRatio = false;
     const fmtK = function (v) { return Math.abs(v) >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(Math.round(v)); };
     const tip = { callbacks: { label: function (c) { return ' ' + (c.dataset.label || c.label) + ': ' + App.fmt(c.chart.options.indexAxis === 'y' ? c.parsed.x : c.parsed.y); } } };
@@ -232,7 +307,7 @@
     const real = function (cor) { return p.doAno.map(function (k, i) { return !p.mes || +p.mes === i + 1 ? cor : cor + '44'; }); };
     const eixo = { ticks: { callback: function (v) { return fmtK(v); } }, grid: { color: '#eef1f5' } };
     const semGrade = { grid: { display: false } };
-    const legenda = { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } };
+    const legenda = { position: 'bottom', labels: { boxWidth: 12, font: { size: 13, weight: '600' } } };
     const anim = { duration: 900, easing: 'easeOutQuart' };
     let cfg = null;
     if (t.graf === 'es') cfg = { type: 'bar', data: { labels: labels, datasets: [
@@ -253,7 +328,7 @@
     if (t.graf === 'contas' || t.graf === 'entr') {
       const lst = ordenar(t.graf === 'contas' ? r.porConta : r.porEntrada).slice(0, 12);
       cfg = { type: 'bar', data: { labels: lst.map(function (x) { return x[0]; }), datasets: [{ data: lst.map(function (x) { return x[1]; }), backgroundColor: lst.map(function (x, i) { return COR[i % COR.length]; }), borderRadius: 4 }] },
-        options: { animation: anim, indexAxis: 'y', plugins: { legend: { display: false }, tooltip: tip }, scales: { x: eixo, y: Object.assign({ ticks: { font: { size: 11 } } }, semGrade) } } };
+        options: { animation: anim, indexAxis: 'y', plugins: { legend: { display: false }, tooltip: tip }, scales: { x: eixo, y: Object.assign({ ticks: { font: { size: 13, weight: '600' } } }, semGrade) } } };
     }
     if (t.graf === 'faturas') cfg = { type: 'bar', data: { labels: labels, datasets: S.cartoes.map(function (c, i) {
       return { label: c.nome, backgroundColor: COR[i % COR.length], borderRadius: 2, data: p.doAno.map(function (k) {
@@ -273,7 +348,11 @@
       const lst = t.dados || [];
       if (!lst.length) return null;
       cfg = { type: 'doughnut', data: { labels: lst.map(function (x) { return x[0]; }), datasets: [{ data: lst.map(function (x) { return x[1]; }), backgroundColor: lst.map(function (x, i) { return x[0] === 'SEM DETALHE' ? '#cbd2dc' : COR[i % COR.length]; }), borderWidth: 2, hoverOffset: 8 }] },
-        options: { animation: { animateRotate: true, duration: 1000 }, cutout: '60%', plugins: { legend: { position: 'right', labels: { boxWidth: 10, font: { size: 11 } } }, tooltip: tipPizza } } };
+        options: { animation: { animateRotate: true, duration: 1000 }, cutout: '60%', plugins: { legend: { position: 'right', labels: { boxWidth: 12, font: { size: 13, weight: '600' } } }, tooltip: tipPizza } } };
+    }
+    if (cfg) {
+      cfg.plugins = [rotulos(fmtK)];
+      cfg.options.layout = { padding: cfg.type === 'doughnut' ? 8 : (cfg.options.indexAxis === 'y' ? { right: 96, top: 6 } : { top: 26 }) };
     }
     return cfg;
   }

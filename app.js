@@ -92,6 +92,7 @@
     const esq = bt.filter(function (b) { return b.esq; }), dir = bt.filter(function (b) { return !b.esq; });
     function htmlBtn(b) { return '<button type="' + (b.principal ? 'submit' : 'button') + '" class="btn ' + (b.cls || '') + '" data-mi="' + bt.indexOf(b) + '">' + App.esc(b.txt) + '</button>'; }
     form.classList.toggle('largo', !!opts.largo);
+    form.classList.toggle('folha-conta', !!opts.folha);
     form.innerHTML = '<h2>' + App.esc(opts.titulo || '') + '</h2>' + (opts.corpo || '') +
       '<div class="rodape"><div class="esq">' + esq.map(htmlBtn).join('') + '</div>' + dir.map(htmlBtn).join('') + '</div>';
     fundo.hidden = false;
@@ -137,7 +138,8 @@
 
   // ---------- render geral ----------
   App.render = function () {
-    document.querySelectorAll('#abas button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tab === App.tab); });
+    document.querySelectorAll('#abas button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tab === App.tab || (b.dataset.act === 'mais' && MAIS.indexOf(App.tab) >= 0)); });
+    document.body.dataset.tab = App.tab;
     App.$('#mesTitulo').textContent = FC.nomeMes(App.cur);
     App.$('#mesPicker').value = App.cur;
     App.$('#mesNav').style.visibility = (App.tab === 'dash' || App.tab === 'ajustes' || App.tab === 'historico') ? 'hidden' : '';
@@ -252,7 +254,7 @@
     else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
     if (st) tags += '<span class="tag prazo">' + App.textoPrazo(App.diasAte(ct.venc)) + '</span>';
     if (ct.pago && ct.pagoEm) tags += '<span class="tag ok">pago ' + App.dataBR(ct.pagoEm) + '</span>';
-    return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="editarConta" data-id="' + ct.id + '">' + App.dataBadge(ct.venc) +
+    return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="abrirConta" data-id="' + ct.id + '">' + App.dataBadge(ct.venc) +
       '<div style="min-width:0"><div class="nome">' + App.esc(FC.rotuloConta(S, k, ct)) + '</div><div class="sub">' + tags + '</div></div>' +
       '<div class="valor">' + App.fmt(v) + '</div>' +
       '<button type="button" class="btn-pagar' + (ct.pago ? ' feito' : '') + '" data-act="pagar" data-id="' + ct.id + '" title="' + (ct.pago ? 'Desfazer pagamento' : 'Marcar como paga') + '">✓</button></div>';
@@ -334,6 +336,44 @@
 
   // ---------- ações: navegação ----------
   App.acts.tab = function (el) { App.tab = el.dataset.tab; App.render(); window.scrollTo(0, 0); };
+  // celular: 5 abas embaixo; Aluguel, Histórico e Ajustes ficam em "Mais"
+  const MAIS = ['aluguel', 'historico', 'ajustes'];
+  App.acts.mais = function () {
+    const itens = [['aluguel', 'i-casa', 'Aluguel', 'Calculadora e lançamento do aluguel'], ['historico', 'i-hist', 'Histórico', 'Tudo que foi pago, lançado ou alterado'], ['ajustes', 'i-ajuste', 'Ajustes', 'Sincronização, WhatsApp, backup e categorias']];
+    App.modal({
+      titulo: 'Mais', folha: true,
+      corpo: '<div class="menu-mais">' + itens.map(function (x) {
+        return '<button type="button" class="menu-item" data-ir="' + x[0] + '"><svg><use href="#' + x[1] + '"/></svg><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span><i>›</i></button>';
+      }).join('') + '</div>',
+      aoAbrir: function (f) { f.querySelectorAll('[data-ir]').forEach(function (b) { b.onclick = function (ev) { ev.preventDefault(); App.fecharModal(); App.tab = b.dataset.ir; App.render(); window.scrollTo(0, 0); }; }); },
+      botoes: [{ txt: 'Fechar', principal: true }]
+    });
+  };
+  // botão "+" flutuante (celular)
+  App.acts.fab = function () {
+    if (App.tab === 'cartoes' && App.acts.novoLancamento) return App.acts.novoLancamento();
+    if (App.tab === 'fin') return App.acts.novoFin();
+    App.modal({
+      titulo: 'Adicionar em ' + FC.nomeMes(App.cur), folha: true,
+      corpo: '<div class="menu-mais">' +
+        '<button type="button" class="menu-item" data-op="conta"><svg><use href="#i-mes"/></svg><span><b>Conta a pagar</b><small>Fixa, só deste mês ou parcelada</small></span><i>›</i></button>' +
+        '<button type="button" class="menu-item" data-op="entrada"><svg><use href="#i-dash"/></svg><span><b>Entrada</b><small>Salário, reembolso, outros</small></span><i>›</i></button>' +
+        '<button type="button" class="menu-item" data-op="cartao"><svg><use href="#i-cartao"/></svg><span><b>Gasto no cartão</b><small>Mercado, comida, farmácia...</small></span><i>›</i></button></div>',
+      aoAbrir: function (f) {
+        f.querySelectorAll('[data-op]').forEach(function (b) {
+          b.onclick = function (ev) {
+            ev.preventDefault(); App.fecharModal();
+            setTimeout(function () {
+              if (b.dataset.op === 'conta') App.acts.novaConta();
+              else if (b.dataset.op === 'entrada') App.acts.novaEntrada();
+              else { App.tab = 'cartoes'; App.render(); App.acts.novoLancamento(); }
+            }, 30);
+          };
+        });
+      },
+      botoes: [{ txt: 'Fechar', principal: true }]
+    });
+  };
   App.acts.mesAnt = function () { App.cur = FC.addMes(App.cur, -1); App.render(); };
   App.acts.mesProx = function () { App.cur = FC.addMes(App.cur, 1); App.render(); };
 
@@ -396,6 +436,25 @@
     });
   };
 
+  App.acts.abrirConta = function (el) {
+    const S = App.S, k = App.cur, ct = App.mes().contas.find(function (c) { return c.id === el.dataset.id; });
+    if (!ct) return;
+    const v = FC.valorConta(S, k, ct), nome = FC.rotuloConta(S, k, ct), d = ct.venc ? App.diasAte(ct.venc) : null;
+    const st = ct.pago ? '<span class="tag ok">paga em ' + App.dataBR(ct.pagoEm) + '</span>' : (d != null ? '<span class="tag prazo ' + (FC.urgencia(d) || '') + '">' + App.textoPrazo(d) + '</span>' : '');
+    const corpo = '<div class="conf-conta ' + (ct.pago ? '' : FC.urgencia(d)) + '">' + App.dataBadge(ct.venc) +
+      '<div><div class="conf-valor">' + App.fmt(v) + '</div><div class="sub">' + st + '</div></div></div>' +
+      '<p class="conf-pergunta">' + (ct.pago ? 'Desfazer o pagamento desta conta?' : 'Você já pagou esta conta?') + '</p>';
+    const editar = { txt: ct.tipo === 'cartao' ? '💳 Ver fatura' : '✎ Editar', cls: 'peq', esq: true, acao: function () { setTimeout(function () { App.acts.editarConta(el); }, 30); } };
+    App.modal({
+      titulo: nome, folha: true, corpo: corpo,
+      botoes: ct.pago
+        ? [editar, { txt: 'Não', cls: 'grande' }, { txt: 'Sim, desfazer', cls: 'perigo grande', principal: true, acao: function () { App.mudar(function () { App.definirPago(ct, false); }); App.toast(nome + ' voltou para A pagar'); } }]
+        : [editar, { txt: 'Não', cls: 'grande' }, { txt: '✓ Sim, paguei', cls: 'ok grande', principal: true, acao: function () {
+            App.mudar(function () { App.definirPago(ct, true); });
+            App.toast(nome + ' foi para Pagas', { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirPago(ct, false); }); } });
+          } }]
+    });
+  };
   App.acts.editarConta = function (el) {
     const S = App.S, k = App.cur, m = App.mes();
     const ct = m.contas.find(function (c) { return c.id === el.dataset.id; });
