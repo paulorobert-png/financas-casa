@@ -12,7 +12,10 @@ Controle das contas da casa que funciona no PC e no celular (site estático para
 - **Ajustes**: sincronização PC ↔ celular por Gist secreto, backup JSON, importar a planilha em CSV, categorias, contas que repetem.
 
 ## Seus dados
-Nenhum dado fica no código. Tudo é salvo no navegador de cada aparelho e, se você ligar a sincronização, num **Gist secreto** da sua conta GitHub. Não suba CSV/JSON com dados para este repositório (o `.gitignore` já bloqueia).
+- O histórico da planilha vai em `dados.js` **cifrado** (AES-GCM 256, chave PBKDF2-SHA256 com 600 mil iterações). Sem a senha ninguém lê os valores. Ela é pedida uma vez em cada aparelho; depois tudo fica salvo no navegador.
+- Para gerar de novo (outra planilha ou outra senha): `$env:FC_SENHA='nova-senha'; node ferramentas/gerar-dados.js "<planilha.csv>"`.
+- Vencimentos: na planilha as contas do mês M vencem no mês M+1 (janeiro → 03/02). O dia vem da linha "Vencimento"; quando falta, usa o dia mais comum daquela conta.
+- Sincronização opcional por **Gist secreto**. Não suba CSV/JSON com dados para este repositório (o `.gitignore` bloqueia).
 
 ## Publicar no GitHub Pages
 1. Crie um repositório (ex.: `financas-casa`) e envie os arquivos desta pasta (sem a pasta `testes/prints`).
