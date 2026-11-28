@@ -83,6 +83,8 @@
     const base = estadoVazio();
     S = S && typeof S === 'object' ? S : {};
     for (const k of Object.keys(base)) if (S[k] == null) S[k] = base[k];
+    S.log = Array.isArray(S.log) ? S.log : [];
+    S.config = S.config && typeof S.config === 'object' ? S.config : {};
     S.modelos.entradas = S.modelos.entradas || [];
     S.modelos.contas = S.modelos.contas || [];
     for (const k of Object.keys(S.meses)) {
@@ -294,6 +296,150 @@
     return t;
   }
 
+  // ---------- vencimentos / avisos ----------
+  function diasEntre(deISO, ateISO) { return Math.round((Date.parse(ateISO + 'T12:00:00Z') - Date.parse(deISO + 'T12:00:00Z')) / 864e5); }
+  // Nível de urgência de uma conta em aberto: quanto mais perto do vencimento, mais vermelho.
+  function urgencia(dias) {
+    if (dias == null) return '';
+    if (dias < 0) return 'atraso';
+    if (dias === 0) return 'u5';
+    if (dias === 1) return 'u4';
+    if (dias <= 3) return 'u3';
+    if (dias <= 5) return 'u2';
+    if (dias <= 7) return 'u1';
+    return '';
+  }
+  // Contas não pagas (de qualquer mês) vencidas ou que vencem em até 'janela' dias.
+  function pendencias(S, hojeISO, janela) {
+    const out = [];
+    for (const k of chavesMeses(S)) {
+      for (const ct of S.meses[k].contas) {
+        if (ct.pago || !ct.venc) continue;
+        const v = valorConta(S, k, ct);
+        if (!v) continue;
+        const d = diasEntre(hojeISO, ct.venc);
+        if (d <= janela) out.push({ k: k, ct: ct, dias: d, valor: v, nome: rotuloConta(S, k, ct), nivel: urgencia(d) });
+      }
+    }
+    return out.sort(function (a, b) { return a.dias - b.dias; });
+  }
+  function textoLembrete(S, hojeISO, janela) {
+    const lst = pendencias(S, hojeISO, janela);
+    if (!lst.length) return '';
+    const BR = function (v) { return 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
+    const dt = function (iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); };
+    const venc = lst.filter(function (x) { return x.dias < 0; }), prox = lst.filter(function (x) { return x.dias >= 0; });
+    let t = '*Finanças Casa* 🔔\n';
+    if (venc.length) t += '\n🔴 *Vencidas*\n' + venc.map(function (x) { return '• ' + x.nome + ' ' + BR(x.valor) + ' (venceu ' + dt(x.ct.venc) + ')'; }).join('\n') + '\n';
+    if (prox.length) t += '\n🟠 *Vencendo*\n' + prox.map(function (x) { return '• ' + x.nome + ' ' + BR(x.valor) + ' (' + (x.dias === 0 ? 'HOJE' : x.dias === 1 ? 'amanhã' : 'em ' + x.dias + ' dias') + ', ' + dt(x.ct.venc) + ')'; }).join('\n') + '\n';
+    const tot = lst.reduce(function (s, x) { return s + x.valor; }, 0);
+    return t + '\nTotal: *' + BR(tot) + '*';
+  }
+
+  // ---------- histórico de alterações (compara antes × depois de cada ação) ----------
+  function brl(v) { return 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+  function porId(arr) { const o = {}; (arr || []).forEach(function (x) { o[x.id] = x; }); return o; }
+  function diffEstado(A, B) {
+    const out = [];
+    const add = function (tipo, txt, k) { out.push({ tipo: tipo, txt: txt, k: k || null }); };
+    const nomeCartao = function (S, id) { const c = (S.cartoes || []).find(function (x) { return x.id === id; }); return c ? c.nome : 'cartão'; };
+    const parc = function (c) { return c.fixo ? ' (fixa)' : (c.pTotal > 1 ? ' (' + (c.pIni || 1) + '/' + c.pTotal + ')' : ''); };
+    const modNovo = {}, modValorMudou = {};
+
+    // modelos (contas e entradas que repetem)
+    [['contas', 'Conta'], ['entradas', 'Entrada']].forEach(function (par) {
+      const a = porId(A.modelos[par[0]]), b = porId(B.modelos[par[0]]);
+      Object.keys(b).forEach(function (id) {
+        const x = b[id], y = a[id];
+        if (!y) { modNovo[id] = 1; add('novo', par[1] + (x.pTotal ? ' parcelada ' : ' fixa ') + 'criada: ' + x.nome + ' ' + brl(x.valor) + (x.pTotal ? ' (' + x.pIni + '/' + x.pTotal + ')' : '') + ' a partir de ' + nomeMesCurto(x.inicio), x.inicio); return; }
+        if (y.nome !== x.nome) add('alterado', par[1] + ' renomeada: ' + y.nome + ' → ' + x.nome);
+        if (r2(y.valor) !== r2(x.valor)) { modValorMudou[id] = 1; add('alterado', 'Valor padrão de ' + x.nome + ': ' + brl(y.valor) + ' → ' + brl(x.valor)); }
+        if ((y.fim || null) !== (x.fim || null)) add(x.fim ? 'removido' : 'alterado', x.fim ? x.nome + ' parou de repetir a partir de ' + nomeMesCurto(addMes(x.fim, 1)) : x.nome + ' voltou a repetir');
+        if (y.dia !== x.dia && x.dia) add('alterado', 'Vencimento de ' + x.nome + ': dia ' + y.dia + ' → dia ' + x.dia);
+      });
+      Object.keys(a).forEach(function (id) { if (!b[id]) add('removido', par[1] + ' que repetia removida: ' + a[id].nome); });
+    });
+    // cartões e financiamentos
+    const ca = porId(A.cartoes), cb = porId(B.cartoes);
+    Object.keys(cb).forEach(function (id) {
+      const x = cb[id], y = ca[id];
+      if (!y) { modNovo[id] = 1; add('novo', 'Cartão criado: ' + x.nome + ' (vence dia ' + x.dia + ')', x.inicio); return; }
+      if (y.nome !== x.nome) add('alterado', 'Cartão renomeado: ' + y.nome + ' → ' + x.nome);
+      if (y.dia !== x.dia) add('alterado', 'Vencimento do cartão ' + x.nome + ': dia ' + y.dia + ' → dia ' + x.dia);
+      if ((y.fim || null) !== (x.fim || null)) add('removido', 'Cartão ' + x.nome + (x.fim ? ' encerrado a partir de ' + nomeMesCurto(addMes(x.fim, 1)) : ' reativado'));
+    });
+    const fa = porId(A.financiamentos), fb = porId(B.financiamentos);
+    Object.keys(fb).forEach(function (id) {
+      const x = fb[id], y = fa[id];
+      if (!y) { modNovo[id] = 1; add('novo', 'Financiamento criado: ' + x.nome + ' ' + brl(x.parcela) + (x.totalParcelas ? ' × ' + x.totalParcelas : ''), x.inicio); return; }
+      if (r2(y.parcela) !== r2(x.parcela)) { modValorMudou[id] = 1; add('alterado', 'Parcela de ' + x.nome + ': ' + brl(y.parcela) + ' → ' + brl(x.parcela)); }
+      if ((y.totalParcelas || 0) !== (x.totalParcelas || 0)) add('alterado', 'Total de parcelas de ' + x.nome + ': ' + (y.totalParcelas || '?') + ' → ' + (x.totalParcelas || '?'));
+      if ((y.pagasAntes || 0) !== (x.pagasAntes || 0)) add('alterado', 'Parcelas pagas antes do app (' + x.nome + '): ' + (y.pagasAntes || 0) + ' → ' + (x.pagasAntes || 0));
+      if (y.nome !== x.nome) add('alterado', 'Financiamento renomeado: ' + y.nome + ' → ' + x.nome);
+      if ((y.fim || null) !== (x.fim || null)) add('removido', x.nome + (x.fim ? ' encerrado' : ' reativado'));
+    });
+    // lançamentos de cartão
+    const pa = porId(A.compras), pb = porId(B.compras);
+    Object.keys(pb).forEach(function (id) {
+      const x = pb[id], y = pa[id], cn = nomeCartao(B, x.cartaoId);
+      if (!y) { add('cartao', 'Lançamento em ' + cn + ': ' + x.desc + ' ' + brl(x.valor) + parc(x) + ' · ' + (x.cat || 'OUTROS'), x.inicio); return; }
+      const m = [];
+      if (y.desc !== x.desc) m.push('descrição ' + y.desc + ' → ' + x.desc);
+      if (r2(y.valor) !== r2(x.valor)) m.push(brl(y.valor) + ' → ' + brl(x.valor));
+      if (y.cat !== x.cat) m.push('categoria ' + y.cat + ' → ' + x.cat);
+      if (y.cartaoId !== x.cartaoId) m.push('cartão ' + nomeCartao(A, y.cartaoId) + ' → ' + cn);
+      if (y.pTotal !== x.pTotal || y.pIni !== x.pIni || y.inicio !== x.inicio) m.push('parcelas ' + parc(y).trim() + ' → ' + parc(x).trim());
+      if (m.length) add('cartao', 'Lançamento alterado (' + x.desc + '): ' + m.join(', '));
+      if ((y.fim || null) !== (x.fim || null) && x.fim) add('removido', 'Fixa no cartão removida: ' + x.desc + ' a partir de ' + nomeMesCurto(addMes(x.fim, 1)));
+      const py = Object.keys(y.pular || {}), px = Object.keys(x.pular || {});
+      px.filter(function (k) { return py.indexOf(k) < 0; }).forEach(function (k) { add('removido', x.desc + ' tirada só de ' + nomeMesCurto(k), k); });
+    });
+    Object.keys(pa).forEach(function (id) { if (!pb[id]) add('removido', 'Lançamento excluído de ' + nomeCartao(A, pa[id].cartaoId) + ': ' + pa[id].desc + ' ' + brl(pa[id].valor) + parc(pa[id]), pa[id].inicio); });
+    // meses: contas e entradas de cada mês
+    const jaValor = {};
+    chavesMeses(B).forEach(function (k) {
+      const ma = A.meses[k], mb = B.meses[k];
+      if (!ma) return; // mês gerado agora (automático)
+      const rot = function (S, ct) { return rotuloConta(S, k, ct); };
+      const a = porId(ma.contas), b = porId(mb.contas);
+      Object.keys(b).forEach(function (id) {
+        const x = b[id], y = a[id];
+        const dono = x.modeloId || x.refId;
+        if (!y) { if (!dono || !modNovo[dono]) add('novo', 'Conta no mês: ' + rot(B, x) + ' ' + brl(valorConta(B, k, x)), k); return; }
+        if (!!y.pago !== !!x.pago) add(x.pago ? 'pago' : 'alterado', (x.pago ? 'Pagou ' : 'Desmarcou pagamento: ') + rot(B, x) + ' ' + brl(valorConta(B, k, x)), k);
+        if (x.tipo !== 'cartao' && r2(y.valor) !== r2(x.valor)) {
+          if (!(dono && modValorMudou[dono] && jaValor[dono])) add('alterado', 'Valor de ' + rot(B, x) + ': ' + brl(y.valor) + ' → ' + brl(x.valor) + (dono && modValorMudou[dono] ? ' (e meses seguintes)' : ''), k);
+          if (dono) jaValor[dono] = 1;
+        }
+        if (x.tipo === 'cartao' && r2(y.ajuste) !== r2(x.ajuste)) add('cartao', 'Valor sem detalhar de ' + rot(B, x) + ': ' + brl(y.ajuste) + ' → ' + brl(x.ajuste), k);
+        if (y.venc !== x.venc && !(dono && modValorMudou[dono])) add('alterado', 'Vencimento de ' + rot(B, x) + ': ' + (y.venc || '-') + ' → ' + (x.venc || '-'), k);
+      });
+      Object.keys(a).forEach(function (id) {
+        if (b[id]) return;
+        const y = a[id], dono = y.modeloId || y.refId;
+        const modFim = dono && ((B.modelos.contas.find(function (m) { return m.id === dono; }) || {}).fim !== ((A.modelos.contas.find(function (m) { return m.id === dono; }) || {}).fim));
+        if (!modFim) add('removido', 'Conta tirada do mês: ' + rot(A, y), k);
+      });
+      const ea = porId(ma.entradas), eb = porId(mb.entradas);
+      Object.keys(eb).forEach(function (id) {
+        const x = eb[id], y = ea[id];
+        if (!y) { if (!x.modeloId || !modNovo[x.modeloId]) add('novo', 'Entrada no mês: ' + nomeEntrada(B, x) + ' ' + brl(x.valor), k); return; }
+        if (r2(y.valor) !== r2(x.valor) && !(x.modeloId && modValorMudou[x.modeloId] && jaValor[x.modeloId])) {
+          add('alterado', 'Entrada ' + nomeEntrada(B, x) + ': ' + brl(y.valor) + ' → ' + brl(x.valor), k);
+          if (x.modeloId) jaValor[x.modeloId] = 1;
+        }
+      });
+      Object.keys(ea).forEach(function (id) { if (!eb[id]) add('removido', 'Entrada tirada do mês: ' + nomeEntrada(A, ea[id]), k); });
+    });
+    // aluguel e categorias
+    if (r2(A.aluguel.valorFixo) !== r2(B.aluguel.valorFixo)) add('alterado', 'Aluguel fixo: ' + brl(A.aluguel.valorFixo) + ' → ' + brl(B.aluguel.valorFixo));
+    const ta = JSON.stringify(A.aluguel.taxas), tb = JSON.stringify(B.aluguel.taxas);
+    if (ta !== tb) add('alterado', 'Taxas do aluguel atualizadas: ' + B.aluguel.taxas.map(function (t) { return t.nome + ' ' + brl(t.valor); }).join(', '));
+    B.categorias.filter(function (c) { return A.categorias.indexOf(c) < 0; }).forEach(function (c) { add('novo', 'Categoria criada: ' + c); });
+    A.categorias.filter(function (c) { return B.categorias.indexOf(c) < 0; }).forEach(function (c) { add('removido', 'Categoria removida: ' + c); });
+    return out;
+  }
+
   // ---------- aluguel ----------
   function aluguelLiquido(a) {
     let t = Number(a.valorFixo) || 0;
@@ -461,6 +607,7 @@
     valorConta: valorConta, rotuloConta: rotuloConta, grupoConta: grupoConta, nomeEntrada: nomeEntrada,
     preencherMes: preencherMes, garantirMes: garantirMes, reconciliar: reconciliar, propagarValorModelo: propagarValorModelo,
     totaisMes: totaisMes, aluguelLiquido: aluguelLiquido,
+    diasEntre: diasEntre, urgencia: urgencia, pendencias: pendencias, textoLembrete: textoLembrete, diffEstado: diffEstado, brl: brl,
     parseCSV: parseCSV, importarPlanilhaCSV: importarPlanilhaCSV
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

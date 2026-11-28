@@ -40,13 +40,39 @@
     catch (e) { App.toast('Não consegui salvar no aparelho: ' + e.message); }
     if (tocar !== false && window.Sync) window.Sync.agendar();
   };
-  App.substituirEstado = function (S, tocar) {
+  // motivo: texto para o histórico. Mantém o histórico anterior quando o estado novo não traz o seu.
+  App.substituirEstado = function (S, tocar, motivo) {
+    const logAnt = App.S && App.S.log ? App.S.log : [];
     App.S = FC.normalizarEstado(S);
+    if (motivo) {
+      if (!App.S.log.length && logAnt.length) App.S.log = logAnt;
+      App.registrar('sistema', motivo);
+    }
     App.salvar(tocar);
     App.render();
   };
-  // Executa uma alteração, salva e redesenha
-  App.mudar = function (fn) { fn(App.S); App.salvar(); App.render(); };
+  // Histórico de alterações: nunca é apagado, vai junto no backup e na sincronização.
+  App.registrar = function (tipo, txt, k) {
+    if (!App.S) return;
+    App.S.log.push({ t: Date.now(), tipo: tipo, txt: txt, k: k || null });
+  };
+  function copiaSemLog(S) {
+    const lg = S.log; S.log = [];
+    try { return JSON.parse(JSON.stringify(S)); } finally { S.log = lg; }
+  }
+  // Executa uma alteração, registra o que mudou, salva e redesenha
+  App.mudar = function (fn) {
+    let antes = null;
+    try { antes = copiaSemLog(App.S); } catch (e) { antes = null; }
+    fn(App.S);
+    if (antes) {
+      try {
+        const t = Date.now();
+        FC.diffEstado(antes, App.S).forEach(function (d) { App.S.log.push({ t: t, tipo: d.tipo, txt: d.txt, k: d.k }); });
+      } catch (e) { /* o registro nunca impede a alteração */ }
+    }
+    App.salvar(); App.render();
+  };
 
   // ---------- toast ----------
   let toastT = null;
@@ -113,10 +139,10 @@
     document.querySelectorAll('#abas button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tab === App.tab); });
     App.$('#mesTitulo').textContent = FC.nomeMes(App.cur);
     App.$('#mesPicker').value = App.cur;
-    App.$('#mesNav').style.visibility = (App.tab === 'dash' || App.tab === 'ajustes') ? 'hidden' : '';
+    App.$('#mesNav').style.visibility = (App.tab === 'dash' || App.tab === 'ajustes' || App.tab === 'historico') ? 'hidden' : '';
     const main = App.$('#app');
     if (!App.S) { main.innerHTML = App.telaInicial(); App.ligarCofre(); App.salvarUI(); return; }
-    if (App.tab !== 'dash' && App.tab !== 'ajustes' && !App.S.meses[App.cur]) { FC.garantirMes(App.S, App.cur); App.salvar(false); }
+    if (App.tab !== 'dash' && App.tab !== 'ajustes' && App.tab !== 'historico' && !App.S.meses[App.cur]) { FC.garantirMes(App.S, App.cur); App.salvar(false); }
     const v = App.views[App.tab] || App.views.mes;
     main.innerHTML = v();
     if (App.depois) { const f = App.depois; App.depois = null; f(); }
@@ -161,7 +187,7 @@
       try {
         const S = await App.abrirCofre(f.senha.value);
         App.cur = FC.hojeKey(); App.tab = 'mes';
-        App.substituirEstado(S, false);
+        App.substituirEstado(S, false, 'Histórico da planilha aberto neste aparelho (' + Object.keys(S.meses).length + ' meses)');
         App.toast('Histórico carregado: ' + Object.keys(S.meses).length + ' meses');
       } catch (e) {
         bt.disabled = false; bt.textContent = '🔓 Abrir meu histórico';
@@ -170,17 +196,24 @@
     };
   };
   App.acts.usarAntigo = function () {
-    try { App.substituirEstado(JSON.parse(localStorage.getItem(CHAVE_ANT))); } catch (e) { App.toast('Não consegui ler os dados antigos'); }
+    try { App.substituirEstado(JSON.parse(localStorage.getItem(CHAVE_ANT)), true, 'Dados da versão anterior recuperados'); } catch (e) { App.toast('Não consegui ler os dados antigos'); }
   };
 
   // ---------- aba Mês ----------
   const MES3 = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
   App.diasAte = function (iso) { return Math.round((new Date(iso + 'T12:00') - new Date(App.hojeISO() + 'T12:00')) / 864e5); };
+  // Quanto mais perto do vencimento, mais vermelho (u1 → u5, atraso)
   function statusVenc(ct) {
     if (ct.pago || !ct.venc) return '';
-    const d = App.diasAte(ct.venc);
-    return d < 0 ? 'atraso' : d <= 3 ? 'breve' : '';
+    return FC.urgencia(App.diasAte(ct.venc));
   }
+  App.statusVenc = statusVenc;
+  App.textoPrazo = function (d) {
+    if (d < 0) return 'vencida há ' + (-d) + (d === -1 ? ' dia' : ' dias');
+    if (d === 0) return 'VENCE HOJE';
+    if (d === 1) return 'vence amanhã';
+    return 'vence em ' + d + ' dias';
+  };
   App.dataBadge = function (iso) {
     if (!iso) return '<div class="data"><b>--</b><small>S/D</small></div>';
     const p = iso.split('-');
@@ -188,15 +221,14 @@
   };
   function linhaConta(S, k, ct) {
     const v = FC.valorConta(S, k, ct);
-    const st = statusVenc(ct);
+    const st = v ? statusVenc(ct) : ''; // conta zerada (ex.: cartão sem fatura) não alarma
     let tags = '';
     if (ct.tipo === 'cartao') {
       const n = FC.lancamentos(S, ct.refId, k).length;
       tags += '<span class="tag blue">💳 cartão' + (n ? ' · ' + n + ' lanç.' : '') + '</span>';
     } else if (ct.tipo === 'fin') tags += '<span class="tag or">financiamento</span>';
     else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
-    if (st === 'atraso') tags += '<span class="tag bad">vencida há ' + (-App.diasAte(ct.venc)) + 'd</span>';
-    else if (st === 'breve') { const d = App.diasAte(ct.venc); tags += '<span class="tag or">' + (d === 0 ? 'vence hoje' : 'em ' + d + 'd') + '</span>'; }
+    if (st) tags += '<span class="tag prazo">' + App.textoPrazo(App.diasAte(ct.venc)) + '</span>';
     if (ct.pago && ct.pagoEm) tags += '<span class="tag ok">pago ' + App.dataBR(ct.pagoEm) + '</span>';
     return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="editarConta" data-id="' + ct.id + '">' + App.dataBadge(ct.venc) +
       '<div style="min-width:0"><div class="nome">' + App.esc(FC.rotuloConta(S, k, ct)) + '</div><div class="sub">' + tags + '</div></div>' +
@@ -219,13 +251,14 @@
   };
   function proximoHTML(S, k, m, abertas, t) {
     const hoje = App.hojeISO();
-    const futuras = abertas.filter(function (c) { return c.venc && c.venc >= hoje; });
-    const atrasadas = abertas.filter(function (c) { return c.venc && c.venc < hoje; });
+    const comValor = abertas.filter(function (c) { return FC.valorConta(S, k, c) > 0; });
+    const futuras = comValor.filter(function (c) { return c.venc && c.venc >= hoje; });
+    const atrasadas = comValor.filter(function (c) { return c.venc && c.venc < hoje; });
     const alvo = futuras[0] || null;
     let h = '<div class="card proximo"><h3>Próximo vencimento' + (atrasadas.length ? '<span class="dir"><span class="tag bad">' + atrasadas.length + ' vencida' + (atrasadas.length > 1 ? 's' : '') + '</span></span>' : '') + '</h3>';
     if (alvo) {
       const d = App.diasAte(alvo.venc);
-      h += '<div class="alvo">' + App.dataBadge(alvo.venc) + '<div style="min-width:0;flex:1"><div class="nome" style="font-weight:800">' + App.esc(FC.rotuloConta(S, k, alvo)) + '</div>' +
+      h += '<div class="alvo ' + statusVenc(alvo) + '">' + App.dataBadge(alvo.venc) + '<div style="min-width:0;flex:1"><div class="nome" style="font-weight:800">' + App.esc(FC.rotuloConta(S, k, alvo)) + '</div>' +
         '<div class="mono" style="font-weight:800">' + App.fmt(FC.valorConta(S, k, alvo)) + '</div></div>' +
         '<div class="contagem">' + (d === 0 ? 'HOJE' : d + '<small>dias</small>') + '</div></div>';
     } else if (!abertas.length) h += '<div class="vazio">Tudo pago neste mês ✓</div>';
@@ -454,7 +487,7 @@
       const fazer = function () {
         App.cur = r.meses[r.meses.length - 1];
         App.tab = 'mes';
-        App.substituirEstado(r.estado);
+        App.substituirEstado(r.estado, true, 'Planilha importada (' + r.meses.length + ' meses)');
         App.toast(r.meses.length + ' meses importados. Confira o total de parcelas em Carro/Empr.');
       };
       if (App.S && Object.keys(App.S.meses).length) App.confirmar('Importar a planilha substitui os dados atuais deste aparelho (' + r.meses.length + ' meses encontrados). Continuar?', fazer, 'Importar');
@@ -465,7 +498,7 @@
     App.escolherArquivo('.json,application/json', function (txt) {
       let S;
       try { S = JSON.parse(txt); if (!S || !S.meses) throw new Error(); } catch (e) { App.toast('Arquivo de backup inválido'); return; }
-      App.confirmar('Restaurar o backup substitui os dados atuais. Continuar?', function () { App.substituirEstado(S); App.toast('Backup restaurado'); }, 'Restaurar');
+      App.confirmar('Restaurar o backup substitui os dados atuais. Continuar?', function () { App.substituirEstado(S, true, 'Backup restaurado'); App.toast('Backup restaurado'); }, 'Restaurar');
     });
   };
   App.acts.exportarJSON = function () {
@@ -476,7 +509,7 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
   };
-  App.acts.comecarZero = function () { App.substituirEstado(FC.estadoVazio()); App.toast('Pronto! Comece adicionando entradas e contas.'); };
+  App.acts.comecarZero = function () { App.substituirEstado(FC.estadoVazio(), true, 'Começou do zero'); App.toast('Pronto! Comece adicionando entradas e contas.'); };
 
   // ---------- eventos globais ----------
   document.addEventListener('click', function (ev) {

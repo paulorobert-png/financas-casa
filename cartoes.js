@@ -53,6 +53,7 @@
     // resumo por categoria
     const porCat = {};
     lanc.forEach(function (l) { const c = l.c.cat || 'OUTROS'; porCat[c] = (porCat[c] || 0) + (Number(l.c.valor) || 0); });
+    if (ct && ct.ajuste) porCat['SEM DETALHE'] = (porCat['SEM DETALHE'] || 0) + Number(ct.ajuste);
     const catOrd = Object.keys(porCat).sort(function (a, b) { return porCat[b] - porCat[a]; });
     const maxCat = catOrd.length ? porCat[catOrd[0]] : 1;
     const resumoCat = catOrd.map(function (c) {
@@ -70,8 +71,7 @@
         '<div class="rod-cc">' + (ct.pago ? '<span class="tag ok">paga ' + App.dataBR(ct.pagoEm) + '</span>' : '<span class="tag">vence ' + App.dataBR(ct.venc) + '</span>') +
         '<span class="tag">lançamentos ' + App.fmt(totLanc) + '</span>' +
         '<button class="btn ' + (ct.pago ? '' : 'ok') + ' peq" data-act="pagar" data-id="' + ct.id + '" style="margin-left:auto">' + (ct.pago ? 'Desfazer pagamento' : '✓ Fatura paga') + '</button></div></div>' +
-        '<label class="campo" style="margin-top:12px"><span>Valor sem detalhar (soma na fatura)</span>' +
-        '<input class="inp" data-chg="ajuste" data-id="' + ct.id + '" inputmode="decimal" value="' + (ct.ajuste ? App.num(ct.ajuste) : '') + '" placeholder="0,00"></label>'
+        (ct.ajuste ? '' : '<div class="linha-btns" style="margin-top:10px"><button class="btn peq" data-act="editarAjuste" data-id="' + ct.id + '">+ Valor total sem detalhar</button></div>')
       : '<div class="vazio">A fatura deste cartão não está em ' + FC.nomeMes(k) + '. <button class="btn peq" data-act="incluirFatura" data-id="' + cart.id + '">Incluir neste mês</button></div>';
 
     return '<div class="cartao-tabs">' + abas + '</div>' +
@@ -89,9 +89,48 @@
       '<button class="btn pri" style="margin-left:auto">Adicionar</button></div></form></div>' +
       '<div class="card"><h3>Por categoria</h3><div class="grade" style="gap:6px">' + resumoCat + '</div></div>' +
       '</div>' +
-      '<div class="card"><h3>Lançamentos <span class="mut">(' + lanc.length + ')</span><span class="dir"><b>' + App.fmt(totLanc) + '</b></span></h3>' +
-      (lanc.length ? grupo('📌 Fixas', fixas) + grupo('🔁 Parceladas', parc) + grupo('🛒 À vista', vista) : '<div class="vazio">Nenhum lançamento neste mês.</div>') +
-      '</div></div>';
+      '<div class="col-esq"><div class="card"><h3>Lançamentos <span class="cont">' + (lanc.length + (ct && ct.ajuste ? 1 : 0)) + '</span><span class="dir"><b class="mono">' + App.fmt(total) + '</b></span></h3>' +
+      (ct && ct.ajuste ? '<div class="secao-tit">Da planilha<span class="dir">' + App.fmt(ct.ajuste) + '</span></div><div class="lista">' +
+        '<div class="item sem-data clic" data-act="editarAjuste" data-id="' + ct.id + '"><div style="min-width:0"><div class="nome">Fatura ' + App.esc(cart.nome) + ' ' + FC.nomeMesCurto(k) + '</div><div class="sub"><span class="tag">SEM DETALHE</span><span>valor total trazido da planilha</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div></div>' : '') +
+      (lanc.length ? grupo('📌 Fixas', fixas) + grupo('🔁 Parceladas', parc) + grupo('🛒 À vista', vista) : (ct && ct.ajuste ? '' : '<div class="vazio">Nenhum lançamento neste mês.</div>')) +
+      '</div>' + historicoCartao(S, cart, k) + '</div></div>';
+  };
+
+  // Todas as faturas do cartão, mês a mês (planilha + o que for lançado)
+  function historicoCartao(S, cart, kAtual) {
+    const hoje = App.hojeISO();
+    let tot = 0, totPago = 0, n = 0;
+    const linhas = FC.chavesMeses(S).slice().reverse().map(function (k) {
+      const ct = contaCartao(S.meses[k], cart.id);
+      if (!ct) return '';
+      const v = FC.valorConta(S, k, ct), nl = FC.lancamentos(S, cart.id, k).length;
+      if (!v && !nl && k > kAtual) return '';
+      tot += v; n++; if (ct.pago) totPago += v;
+      const st = ct.pago ? '<span class="tag ok">paga</span>' : (ct.venc && ct.venc < hoje ? '<span class="tag bad">vencida</span>' : '<span class="tag">aberta</span>');
+      return '<tr class="clic' + (k === kAtual ? ' atual' : '') + '" data-act="irMes" data-k="' + k + '"><td><b>' + FC.nomeMesCurto(k) + '</b></td><td>' + App.dataBR(ct.venc) + '</td><td class="num">' + App.fmt(v) + '</td>' +
+        '<td class="num">' + (nl ? nl + ' lanç.' : (ct.ajuste ? 'planilha' : '-')) + '</td><td>' + st + '</td></tr>';
+    }).join('');
+    return '<div class="card"><h3>Histórico do ' + App.esc(cart.nome) + ' <span class="cont">' + n + ' faturas</span><span class="dir"><span class="nota">total</span><b class="mono">' + App.fmt(tot) + '</b></span></h3>' +
+      '<div class="tabela-wrap" style="max-height:420px;overflow:auto"><table class="tab"><thead><tr><th>Mês</th><th>Venc.</th><th class="num">Fatura</th><th class="num">Detalhe</th><th>Status</th></tr></thead><tbody>' +
+      (linhas || '<tr><td colspan="5" class="mut">Sem faturas</td></tr>') + '</tbody>' +
+      (n ? '<tfoot><tr class="total"><td colspan="2">Média por fatura</td><td class="num">' + App.fmt(tot / n) + '</td><td class="num">pago</td><td class="num">' + App.fmt(totPago) + '</td></tr></tfoot>' : '') + '</table></div></div>';
+  }
+  App.acts.irMes = function (el) { App.cur = el.dataset.k; App.render(); window.scrollTo(0, 0); };
+  App.acts.editarAjuste = function (el) {
+    const m = App.mes(), ct = m.contas.find(function (c) { return c.id === el.dataset.id; });
+    if (!ct) return;
+    App.modal({
+      titulo: 'Valor sem detalhar · ' + FC.rotuloConta(App.S, App.cur, ct) + ' ' + FC.nomeMesCurto(App.cur),
+      corpo: '<p class="nota">Soma na fatura junto com os lançamentos. Use quando só souber o total (os meses da planilha vêm assim).</p>' + App.campoValor('Valor', 'valor', ct.ajuste || '', 'autofocus'),
+      botoes: [
+        { txt: 'Zerar', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { ct.ajuste = 0; }); } },
+        { txt: 'Cancelar' },
+        { txt: 'Salvar', cls: 'pri', principal: true, acao: function (d) {
+          const v = d.valor.trim() ? App.lerValor(d.valor, 'valor') : 0; if (v == null) return false;
+          App.mudar(function () { ct.ajuste = v; });
+        } }
+      ]
+    });
   };
 
   // depois de desenhar, liga o formulário de lançamento

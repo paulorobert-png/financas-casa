@@ -1,0 +1,29 @@
+name: Lembrete WhatsApp
+
+on:
+  schedule:
+    - cron: '0 11 * * *'   # 08:00 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Enviar lembrete das contas
+        env:
+          GIST_ID: ${{ secrets.GIST_ID }}
+        run: node ferramentas/lembrete-whatsapp.js
+      # O GitHub desliga agendamentos de repositórios sem commits há 60 dias; isto mantém ligado.
+      - name: Manter o agendamento ativo
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/lembrete-whatsapp.yml/enable" || true

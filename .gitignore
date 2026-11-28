@@ -4,3 +4,4 @@
 financas-casa-backup-*.json
 testes/prints/
 testes/e2e.js
+testes/teste-avisos.js

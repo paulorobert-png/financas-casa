@@ -11,6 +11,14 @@ Controle das contas da casa que funciona no PC e no celular (site estático para
 - **Dash**: filtro por ano e mês, gráficos e tabela das contas.
 - **Ajustes**: sincronização PC ↔ celular por Gist secreto, backup JSON, importar a planilha em CSV, categorias, contas que repetem.
 
+## Avisos de vencimento
+- As contas em aberto esquentam até o vermelho conforme o vencimento chega (7, 5, 3 dias, amanhã, hoje, vencida).
+- Sino no topo com o número de contas vencidas ou vencendo em até 3 dias, faixa de alerta na aba Mês e aviso do navegador (1x por dia).
+- **WhatsApp:** botão "Enviar no WhatsApp" no painel do sino. Para mensagem automática todo dia às 8h: em Ajustes, cadastre o número e a apikey do [CallMeBot](https://www.callmebot.com/blog/free-api-whatsapp-messages/), ligue a sincronização e crie o secret `GIST_ID` no repositório (Settings → Secrets → Actions). O robô fica em `.github/workflows/lembrete-whatsapp.yml` e não grava nenhum dado no log.
+
+## Histórico de alterações
+Tudo que é lançado, pago, alterado ou removido entra na aba **Histórico** (com data e hora) e nunca é apagado. Dá para filtrar por ano, mês e tipo e exportar para o Excel. O histórico vai junto no backup e na sincronização.
+
 ## Seus dados
 - O histórico da planilha vai em `dados.js` **cifrado** (AES-GCM 256, chave PBKDF2-SHA256 com 600 mil iterações). Sem a senha ninguém lê os valores. Ela é pedida uma vez em cada aparelho; depois tudo fica salvo no navegador.
 - Para gerar de novo (outra planilha ou outra senha): `$env:FC_SENHA='nova-senha'; node ferramentas/gerar-dados.js "<planilha.csv>"`.

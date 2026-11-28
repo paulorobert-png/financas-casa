@@ -1,6 +1,6 @@
 /* Service worker: deixa o app abrir sem internet (os dados já ficam no aparelho). */
-const CACHE = 'financas-casa-v2';
-const ARQUIVOS = ['./', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
+const CACHE = 'financas-casa-v3';
+const ARQUIVOS = ['./', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js', 'historico.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js'];
 
 self.addEventListener('install', function (e) {
@@ -25,4 +25,13 @@ self.addEventListener('fetch', function (e) {
   } else {
     e.respondWith(caches.match(req).then(function (r) { return r || fetch(req).then(function (r2) { const cp = r2.clone(); caches.open(CACHE).then(function (c) { c.put(req, cp); }); return r2; }); }));
   }
+});
+
+// toque na notificação abre o app
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+    for (const c of cs) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('./');
+  }));
 });
