@@ -193,8 +193,7 @@
         (Sync.configurado()
           ? '<p><span class="tag ok">ligada</span> Tudo o que você fizer aqui vai para o GitHub e aparece nos outros aparelhos.</p><p class="nota" id="syncMsg">' + App.esc(Sync.msg) + ' · último envio/recebimento: ' + ult + '</p>' +
             '<div class="linha-btns"><button class="btn pri" data-act="syncAgora">🔄 Sincronizar agora</button><button class="btn perigo" data-act="syncSair">Desligar neste aparelho</button></div>'
-          : '<p><span class="tag bad">desligada neste aparelho</span> Digite a senha para ligar.</p><div class="linha-btns"><button class="btn pri" data-act="syncSenha">🔑 Ligar com a senha</button></div>') +
-        '<p class="nota" style="margin-top:8px">Em qualquer aparelho novo: abra o site, digite a senha e seus dados mais recentes aparecem. O GitHub guarda todas as versões.</p></div>';
+          : '<p><span class="tag bad">desligada neste aparelho</span> Digite a senha para ligar.</p><div class="linha-btns"><button class="btn pri" data-act="syncSenha">🔑 Ligar com a senha</button></div>') + '</div>';
     }
     return '<div class="card"><h3>Sincronizar PC e celular (GitHub Gist)</h3>' +
       '<p class="nota" id="syncMsg">' + App.esc(Sync.msg) + '</p>' +
@@ -204,12 +203,7 @@
       '<label class="check" style="margin:8px 0"><input type="checkbox" id="syncAuto"' + (c.auto ? ' checked' : '') + '> Sincronizar sozinho (ao abrir e a cada alteração)</label>' +
       '<div class="linha-btns"><button class="btn pri" data-act="syncConectar">Salvar e conectar</button>' +
       '<button class="btn" data-act="syncEnviar">⬆ Enviar agora</button><button class="btn" data-act="syncBaixar">⬇ Baixar agora</button>' +
-      '<button class="btn perigo" data-act="syncSair">Desconectar</button></div>' +
-      '<details style="margin-top:10px"><summary><b>Como configurar (1 vez em cada aparelho)</b></summary><ol class="nota">' +
-      '<li>No PC, abra <a href="https://github.com/settings/tokens/new?scopes=gist&description=Financas%20Casa" target="_blank" rel="noopener">github.com/settings/tokens/new</a> (token "classic"), marque só <b>gist</b>, escolha a validade e gere.</li>' +
-      '<li>Cole o token acima, deixe o ID do Gist vazio e clique <b>Salvar e conectar</b>. O app cria um Gist secreto com seus dados e mostra o ID.</li>' +
-      '<li>No celular, abra o site, vá em Ajustes, cole o <b>mesmo token</b> e o <b>ID do Gist</b> e clique <b>Salvar e conectar</b>.</li>' +
-      '</ol><p class="nota">Gist secreto não aparece no seu perfil nem em buscas, mas quem tiver o link consegue ler. Não compartilhe o ID nem o token.</p></details></div>';
+      '<button class="btn perigo" data-act="syncSair">Desconectar</button></div>' + '</div>';
   };
 
   function lerCampos() {
@@ -267,7 +261,7 @@
     App.render = function () {
       r();
       if (App.S && App.tab === 'mes' && Sync.temViaSenha() && !Sync.configurado()) {
-        App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">⟳</span><span><b>Ligue a sincronização</b><small>Digite a senha uma vez para ter seus dados em todos os aparelhos e não perder nada</small></span><span class="faixa-seta">›</span></button>');
+        App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">⟳</span><span><b>Ligue a sincronização</b></span><span class="faixa-seta">›</span></button>');
       }
     };
   };

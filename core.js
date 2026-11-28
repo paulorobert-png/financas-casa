@@ -297,7 +297,7 @@
     for (const mod of S.modelos.entradas) {
       const tem = m.entradas.some(function (e) { return e.modeloId === mod.id; });
       if (modeloValido(mod, k)) {
-        if (!tem && !exc['e:' + mod.id]) m.entradas.push({ id: uid(), modeloId: mod.id, nome: mod.nome, valor: r2(mod.valor) });
+        if (!tem && !exc['e:' + mod.id]) m.entradas.push(Object.assign({ id: uid(), modeloId: mod.id, nome: mod.nome, valor: r2(mod.valor) }, mod.formula ? { formula: mod.formula } : {}));
       } else if (tem) {
         m.entradas = m.entradas.filter(function (e) { return e.modeloId !== mod.id; });
       }
@@ -355,11 +355,14 @@
     for (const k of chavesMeses(S)) if (!desde || k >= desde) preencherMes(S, k);
   }
   // Atualiza o valor das instâncias não pagas de um modelo a partir do mês k
-  function propagarValorModelo(S, tipo, modeloId, valor, desde) {
+  function propagarValorModelo(S, tipo, modeloId, valor, desde, formula) {
     for (const k of chavesMeses(S)) {
       if (k < desde) continue;
       const lista = tipo === 'entrada' ? S.meses[k].entradas : S.meses[k].contas;
-      for (const it of lista) if (it.modeloId === modeloId && !it.pago) it.valor = r2(valor);
+      for (const it of lista) if (it.modeloId === modeloId && !it.pago) {
+        it.valor = r2(valor);
+        if (formula) it.formula = formula; else delete it.formula;
+      }
     }
   }
 

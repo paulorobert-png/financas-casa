@@ -616,3 +616,6 @@ details.dobra > summary h3 .dir { flex-wrap: nowrap; white-space: nowrap; }
 .calc-res.erro { color: var(--warn); font-size: 13px; }
 .campo.calc .nota { text-transform: none; letter-spacing: 0; font-weight: 600; }
 .campo.calc input { font: 800 20px var(--mono) !important; }
+
+/* conta guardada na entrada (ex.: 3.000,00 + 2.000,00) */
+.formula { font-size: 12px; font-weight: 700; color: #3d4a60; background: #f1f4f9; border: 1px dashed var(--line2); border-radius: 7px; padding: 1px 7px; }

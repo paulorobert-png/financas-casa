@@ -15,7 +15,7 @@
         '<td><button class="btn-pagar' + (p.pago ? ' feito' : '') + '" style="width:30px;height:30px;font-size:13px" data-act="pagarParc" data-fid="' + f.id + '" data-n="' + p.n + '" title="' + (p.pago ? 'Desmarcar' : 'Marcar como paga') + '">✓</button></td></tr>';
     }).join('');
     const ant = r.antecipadas.length ? '<div class="lembrete" style="background:var(--blue2);border-color:#c9d8ff;color:#1e4fc2">⏩ ' + r.antecipadas.length + ' parcelas antecipadas (' + r.antecipadas.map(function (p) { return p.n + 'ª'; }).join(', ') + ') · ' + App.fmt(r.antecipadas.reduce(function (s, p) { return s + p.valor; }, 0)) + (r.antecipadas[0].pagoEm ? ' em ' + App.dataBR(r.antecipadas[0].pagoEm) + '/' + r.antecipadas[0].pagoEm.slice(0, 4) : '') + '</div>' : '';
-    const ent = f.entrada ? '<div class="nota">Entrada: ' + App.fmt(f.entrada.valor) + (f.entrada.pago ? ' (paga, já somada no valor pago)' : ' (a pagar)') + '</div>' : '';
+    const ent = f.entrada ? '<div class="nota">Entrada: ' + App.fmt(f.entrada.valor) + (f.entrada.pago ? ' (paga)' : ' (a pagar)') + '</div>' : '';
     return '<div class="card"><h3>' + App.esc(f.nome) + '<span class="cont">' + r.pagas + '/' + r.total + '</span>' + (r.restantes === 0 ? ' <span class="tag ok">QUITADO</span>' : '') + '</h3>' +
       '<div class="kpis" style="grid-template-columns:repeat(3,1fr)">' +
       '<div class="kpi ent"><small>Parcelas pagas</small><b>' + r.pagas + ' / ' + r.total + '</b></div>' +
@@ -104,8 +104,7 @@
     f = f || {};
     return '<div class="form-linha">' + App.campo('Nome', 'nome', f.nome || '', 'autofocus placeholder="Ex.: CARRO"') + App.campoValor('Valor da parcela', 'parcela', f.parcela) + '</div>' +
       '<div class="form-linha l3">' + App.campo('Total de parcelas do contrato', 'total', f.totalParcelas || '', 'inputmode="numeric" placeholder="Ex.: 48"') +
-      App.campo('Pagas antes do app', 'antes', f.pagasAntes || 0, 'inputmode="numeric"') + App.campo('Dia venc.', 'dia', f.dia || 10, 'inputmode="numeric"') + '</div>' +
-      '<p class="nota">"Pagas antes do app" = parcelas quitadas antes do primeiro mês registrado aqui' + (f.id ? ' (' + FC.nomeMes(f.inicio) + ')' : '') + '. Cada mês com a parcela conta como 1 parcela.</p>';
+      App.campo('Pagas antes do app', 'antes', f.pagasAntes || 0, 'inputmode="numeric"') + App.campo('Dia venc.', 'dia', f.dia || 10, 'inputmode="numeric"') + '</div>';
   }
   function lerFin(d) {
     const nome = FC.normNome(d.nome); if (!nome) { App.toast('Informe o nome'); return null; }
@@ -185,8 +184,7 @@
       (opts ? '<label class="campo"><span>Conta que recebe o valor</span><select data-chg="aluguelConta" class="inp">' + opts + '</select></label>' +
         '<p>Em ' + FC.nomeMes(App.cur) + ': ' + (inst ? '<b>' + App.fmt(inst.valor) + '</b>' + (inst.pago ? ' <span class="tag ok">paga</span>' : '') : '<span class="mut">a conta não está neste mês</span>') + '</p>' +
         '<div class="linha-btns"><button class="btn" data-act="aluguelAplicar" data-todos="0">Usar ' + App.fmt(liq) + ' em ' + FC.nomeMes(App.cur) + '</button>' +
-        '<button class="btn pri" data-act="aluguelAplicar" data-todos="1">Usar neste e nos próximos meses</button></div>' +
-        '<p class="nota">Troque o mês no topo para lançar em outro mês. Meses já pagos não mudam.</p>'
+        '<button class="btn pri" data-act="aluguelAplicar" data-todos="1">Usar neste e nos próximos meses</button></div>' + ''
         : '<div class="vazio">Crie uma conta fixa "Aluguel" na aba Mês.</div>') +
       '</div></div>';
   };
@@ -235,7 +233,7 @@
       '<button class="btn" data-act="exportarJSON">⬇ Baixar backup (.json)</button><button class="btn" data-act="importarJSON">♻️ Restaurar backup</button>' +
       '<button class="btn" data-act="importarCSV">📄 Importar planilha (CSV)</button>' +
       (window.DADOS_CRIPT ? '<button class="btn" data-act="recarregarHistorico">🔁 Recarregar histórico da planilha</button>' : '') + '</div>' +
-      '<p class="nota">' + nMeses + ' meses salvos neste aparelho. Faça um backup de vez em quando.</p></div>' +
+      '<p class="nota">' + nMeses + ' meses salvos neste aparelho.</p></div>' +
       '<div class="card"><h3>Categorias do cartão</h3><div class="chips">' + cats + '</div></div>' +
       '<div class="card"><h3>Apagar</h3><button class="btn perigo" data-act="apagarTudo">Apagar todos os dados deste aparelho</button></div>' +
       '</div><div class="col-esq">' +

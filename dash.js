@@ -131,7 +131,7 @@
   }
 
   function frenteHTML(t) {
-    return '<div class="t-tit">' + App.esc(t.tit) + '<span class="t-gira">⟳</span></div><div class="t-corpo">' + t.frente + '</div><div class="t-dica">toque para abrir</div>';
+    return '<div class="t-tit">' + App.esc(t.tit) + '<span class="t-gira">⟳</span></div><div class="t-corpo">' + t.frente + '</div>';
   }
   function tileHTML(t) {
     return '<div class="flip" data-act="zoom" data-id="' + t.id + '" style="--ac:' + t.cor + '"><div class="flip-in"><div class="face frente">' + frenteHTML(t) + '</div></div></div>';

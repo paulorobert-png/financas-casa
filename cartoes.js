@@ -79,9 +79,9 @@
       '<div class="col-esq">' +
       '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + cart.id + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
       '<div class="card"><h3>Novo lançamento</h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
-      '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Vazio = usa a categoria"></label>' +
+      '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
       '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
-      '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5 (vazio = à vista)"></label></div>' +
+      '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label></div>' +
       '<datalist id="listaDesc">' + descricoesUsadas(S).map(function (d) { return '<option value="' + App.esc(d) + '">'; }).join('') + '</datalist>' +
       '<div class="chips">' + chips + '</div>' +
       '<div class="linha-btns" style="align-items:center"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês (até eu remover)</label>' +
@@ -110,7 +110,7 @@
       return '<tr class="clic' + (k === kAtual ? ' atual' : '') + '" data-fat="' + k + '"><td><b>' + FC.nomeMesCurto(k) + '</b></td><td>' + App.dataBR(ct.venc) + '</td><td class="num">' + App.fmt(v) + '</td>' +
         '<td class="num">' + (nl ? nl + ' lanç.' : (ct.ajuste ? 'planilha' : '-')) + '</td><td>' + st + '</td></tr>';
     }).join('');
-    return '<p class="nota">' + n + ' faturas · total <b class="mono">' + App.fmt(tot) + '</b> · toque numa fatura para ver os gastos</p>' +
+    return '<p class="nota">' + n + ' faturas · total <b class="mono">' + App.fmt(tot) + '</b></p>' +
       '<div class="tabela-wrap" style="max-height:60vh;overflow:auto"><table class="tab"><thead><tr><th>Mês</th><th>Venc.</th><th class="num">Fatura</th><th class="num">Detalhe</th><th>Status</th></tr></thead><tbody>' +
       (linhas || '<tr><td colspan="5" class="mut">Sem faturas</td></tr>') + '</tbody>' +
       (n ? '<tfoot><tr class="total"><td colspan="2">Média por fatura</td><td class="num">' + App.fmt(tot / n) + '</td><td class="num">pago</td><td class="num">' + App.fmt(totPago) + '</td></tr></tfoot>' : '') + '</table></div>';
@@ -167,7 +167,7 @@
     if (!ct) return;
     App.modal({
       titulo: 'Valor sem detalhar · ' + FC.rotuloConta(App.S, App.cur, ct) + ' ' + FC.nomeMesCurto(App.cur),
-      corpo: '<p class="nota">Soma na fatura junto com os lançamentos. Use quando só souber o total (os meses da planilha vêm assim).</p>' + App.campoValor('Valor', 'valor', ct.ajuste || '', 'autofocus'),
+      corpo: App.campoValor('Valor', 'valor', ct.ajuste || '', 'autofocus'),
       botoes: [
         { txt: 'Zerar', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { ct.ajuste = 0; }); } },
         { txt: 'Cancelar' },
@@ -230,8 +230,8 @@
       corpo: '<div class="chips rolar" id="lcCartoes">' + lista.map(function (c) { return '<button type="button" class="chip' + (c.id === App.ui.cartao ? ' ativo' : '') + '" data-c="' + c.id + '">💳 ' + App.esc(c.nome) + '</button>'; }).join('') + '</div>' +
         '<label class="campo"><span>Valor</span><input name="valor" class="valor-grande" inputmode="decimal" placeholder="0,00" autofocus></label>' +
         '<div class="chips" id="lcCats">' + S.categorias.map(function (c) { return '<button type="button" class="chip' + (c === App.ui.cat ? ' ativo' : '') + '" data-cat="' + App.esc(c) + '">' + App.esc(c) + '</button>'; }).join('') + '</div>' +
-        '<div class="form-linha"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Vazio = usa a categoria"></label>' +
-        '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5 (vazio = à vista)"></label></div>' +
+        '<div class="form-linha"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
+        '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label></div>' +
         '<div class="linha-btns"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês</label><label class="check"><input type="checkbox" name="dividir"> Valor é o total (dividir)</label></div>',
       aoAbrir: function (f) {
         f.querySelector('#lcCartoes').onclick = function (ev) {
@@ -286,8 +286,7 @@
     const k = App.cur;
     App.modal({
       titulo: 'Novo cartão',
-      corpo: '<div class="form-linha">' + App.campo('Nome', 'nome', '', 'autofocus placeholder="Ex.: Nubank"') + App.campo('Dia do vencimento', 'dia', '10', 'inputmode="numeric"') + '</div>' +
-        '<p class="nota">A fatura aparece em todos os meses a partir de ' + FC.nomeMes(k) + '.</p>',
+      corpo: '<div class="form-linha">' + App.campo('Nome', 'nome', '', 'autofocus placeholder="Ex.: Nubank"') + App.campo('Dia do vencimento', 'dia', '10', 'inputmode="numeric"') + '</div>',
       botoes: [{ txt: 'Cancelar' }, { txt: 'Criar', cls: 'pri', principal: true, acao: function (d) {
         const nome = FC.normNome(d.nome); if (!nome) { App.toast('Informe o nome'); return false; }
         const c = { id: FC.uid(), nome: nome, dia: Math.min(31, Math.max(1, parseInt(d.dia, 10) || 10)), inicio: k, fim: null };
@@ -338,7 +337,7 @@
       '<label class="campo"><span>Cartão</span><select name="cartaoId">' + cartOpts + '</select></label>';
     if (!c.fixo) corpo += App.campo('Parcela neste mês / total', 'parc', n + '/' + (c.pTotal || 1)) +
       '<p class="nota">Começou em ' + FC.nomeMes(c.inicio) + '. Total da compra: ' + App.fmt((c.pTotal || 1) * c.valor) + '.</p>';
-    else corpo += '<p class="nota">Fixa desde ' + FC.nomeMes(c.inicio) + '. Mudar o valor vale a partir de ' + FC.nomeMes(k) + '.</p>';
+    else corpo += '<p class="nota">Fixa desde ' + FC.nomeMes(c.inicio) + '.</p>';
 
     const botoes = [];
     if (c.fixo) {
