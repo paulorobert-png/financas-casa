@@ -619,3 +619,33 @@ details.dobra > summary h3 .dir { flex-wrap: nowrap; white-space: nowrap; }
 
 /* conta guardada na entrada (ex.: 3.000,00 + 2.000,00) */
 .formula { font-size: 12px; font-weight: 700; color: #3d4a60; background: #f1f4f9; border: 1px dashed var(--line2); border-radius: 7px; padding: 1px 7px; }
+
+/* ================= blocos compactos (A pagar e Lançamentos) ================= */
+.lista.blocos { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
+.blocos .item { grid-template-columns: auto 1fr auto; grid-template-areas: "data info pag" "valor valor valor"; align-items: start; gap: 5px 8px; padding: 8px 9px; min-height: 0; border-radius: 12px; }
+.blocos .item.sem-data { grid-template-columns: 1fr; grid-template-areas: "info" "valor"; min-height: 0; padding: 8px 10px; gap: 4px; }
+.blocos .item > .data { width: 36px; height: 38px; border-radius: 9px; }
+.blocos .item > .data b { font-size: 16px; }
+.blocos .item > .data small { font-size: 9px; margin-top: 2px; }
+.blocos .item .nome { font-size: 13.5px; line-height: 1.2; -webkit-line-clamp: 2; }
+.blocos .item .sub { margin-top: 3px; gap: 4px; }
+.blocos .item .tag { font-size: 10.5px; padding: 0 6px; }
+.blocos .item > .valor { font-size: 16px; }
+.blocos .item > .btn-pagar { width: 30px; height: 30px; font-size: 14px; border-width: 2px; }
+.blocos .item.clic:hover { transform: translateY(-1px); }
+@media (max-width: 720px) {
+  .lista.blocos { grid-template-columns: 1fr 1fr; gap: 7px; }
+  .blocos .item { grid-template-columns: auto 1fr; grid-template-areas: "data info" "valor valor"; min-height: 0; padding: 8px 9px; gap: 5px 8px; }
+  .blocos .item.sem-data { min-height: 0; padding: 8px 10px; }
+  .blocos .item > .data { width: 36px; height: 38px; }
+  .blocos .item > .data b { font-size: 16px; }
+  .blocos .item .nome { font-size: 13.5px; }
+  .blocos .item .tag { font-size: 10.5px; }
+  .blocos .item > .valor { font-size: 16px; }
+}
+@media (min-width: 721px) {
+  .lista.blocos { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+  .blocos .item { grid-template-columns: auto 1fr auto; grid-template-areas: "data info info" "valor valor pag"; align-items: start; }
+  .blocos .item > .btn-pagar { align-self: end; }
+  .blocos .item > .valor { align-self: center; }
+}
