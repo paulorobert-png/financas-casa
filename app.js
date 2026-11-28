@@ -91,11 +91,14 @@
     const bt = opts.botoes || [{ txt: 'Fechar' }];
     const esq = bt.filter(function (b) { return b.esq; }), dir = bt.filter(function (b) { return !b.esq; });
     function htmlBtn(b) { return '<button type="' + (b.principal ? 'submit' : 'button') + '" class="btn ' + (b.cls || '') + '" data-mi="' + bt.indexOf(b) + '">' + App.esc(b.txt) + '</button>'; }
+    guardarRolModal();
+    form.dataset.titulo = opts.titulo || '';
     form.classList.toggle('largo', !!opts.largo);
     form.classList.toggle('folha-conta', !!opts.folha);
     form.innerHTML = '<h2>' + App.esc(opts.titulo || '') + '</h2>' + (opts.corpo || '') +
       '<div class="rodape"><div class="esq">' + esq.map(htmlBtn).join('') + '</div>' + dir.map(htmlBtn).join('') + '</div>';
     fundo.hidden = false;
+    document.body.classList.add('com-modal');
     function dados() {
       const o = {};
       form.querySelectorAll('[name]').forEach(function (el) {
@@ -117,10 +120,22 @@
     form.onsubmit = function (ev) { ev.preventDefault(); rodar(bt.find(function (b) { return b.principal; })); };
     fundo.onclick = function (ev) { if (ev.target === fundo) App.fecharModal(); };
     if (opts.aoAbrir) opts.aoAbrir(form);
+    // reabriu a mesma janela (ex.: voltar para o histórico de faturas): volta a lista para onde estava
+    const rol = rolModal[form.dataset.titulo];
+    if (rol && App.voltarRolagem) { App.voltarRolagem(form, rol.lst); form.scrollTop = rol.y; }
     const foco = form.querySelector('[autofocus]');
     if (foco && window.matchMedia('(min-width: 721px)').matches) setTimeout(function () { foco.focus(); if (foco.select) foco.select(); }, 30);
   };
-  App.fecharModal = function () { App.$('#modalFundo').hidden = true; App.$('#modal').innerHTML = ''; };
+  const rolModal = {};
+  function guardarRolModal() {
+    const form = App.$('#modal');
+    if (form && form.dataset.titulo && form.innerHTML && App.lembrarRolagem) rolModal[form.dataset.titulo] = { lst: App.lembrarRolagem(form), y: form.scrollTop };
+  }
+  App.fecharModal = function () {
+    guardarRolModal();
+    App.$('#modalFundo').hidden = true; App.$('#modal').innerHTML = ''; App.$('#modal').dataset.titulo = '';
+    document.body.classList.remove('com-modal');
+  };
   App.confirmar = function (msg, fn, txt) {
     App.modal({ titulo: 'Confirmar', corpo: '<p>' + App.esc(msg) + '</p>', botoes: [{ txt: 'Cancelar' }, { txt: txt || 'Confirmar', cls: 'pri', principal: true, acao: function () { fn(); } }] });
   };

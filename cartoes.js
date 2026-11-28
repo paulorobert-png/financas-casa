@@ -88,12 +88,12 @@
       '<label class="check"><input type="checkbox" name="dividir"> Valor é o total (dividir)</label>' +
       '<button class="btn pri" style="margin-left:auto">Adicionar</button></div></form></div>' +
       '<div class="card"><h3>Por categoria</h3><div class="grade" style="gap:6px">' + resumoCat + '</div></div>' +
-      '</div>' +
+      proximaFatura(S, cart, k) + '</div>' +
       '<div class="col-esq"><div class="card"><h3>Lançamentos <span class="cont">' + (lanc.length + (ct && ct.ajuste ? 1 : 0)) + '</span><span class="dir"><b class="mono">' + App.fmt(total) + '</b></span></h3>' +
       (ct && ct.ajuste ? '<div class="secao-tit">Da planilha<span class="dir">' + App.fmt(ct.ajuste) + '</span></div><div class="lista">' +
         '<div class="item sem-data clic" data-act="editarAjuste" data-id="' + ct.id + '"><div style="min-width:0"><div class="nome">Fatura ' + App.esc(cart.nome) + ' ' + FC.nomeMesCurto(k) + '</div><div class="sub"><span class="tag">SEM DETALHE</span><span>diferença entre o total da planilha e os gastos anotados</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div></div>' : '') +
       (lanc.length ? grupo('📌 Fixas', fixas) + grupo('🔁 Parceladas', parc) + grupo('🛒 À vista', vista) : (ct && ct.ajuste ? '' : '<div class="vazio">Nenhum lançamento neste mês.</div>')) +
-      '</div>' + proximaFatura(S, cart, k) + '</div></div>';
+      '</div></div></div>';
   };
 
   // Todas as faturas do cartão, mês a mês (planilha + o que for lançado)
@@ -156,8 +156,10 @@
   // O que já vai entrar na próxima fatura (parcelas que continuam e fixas)
   function proximaFatura(S, cart, k) {
     const prox = FC.addMes(k, 1), lanc = FC.lancamentos(S, cart.id, prox);
-    return '<div class="card"><h3>Próxima fatura · ' + FC.nomeMesCurto(prox) + ' <span class="cont">' + lanc.length + '</span><span class="dir"><b class="mono">' + App.fmt(FC.totalLancamentos(S, cart.id, prox)) + '</b></span></h3>' +
-      (lanc.length ? '<div class="lista">' + lanc.map(linhaGasto).join('') + '</div>' : '<div class="vazio">Nenhuma parcela ou fixa para o próximo mês ainda</div>') + '</div>';
+    // no computador já vem aberta; no celular vem minimizada (toque no título para abrir)
+    const aberta = App.ui.proxAberta != null ? App.ui.proxAberta : window.innerWidth > 720;
+    return '<details class="card dobra" id="proxFatura"' + (aberta ? ' open' : '') + '><summary><h3>Próxima fatura · ' + FC.nomeMesCurto(prox) + ' <span class="cont">' + lanc.length + '</span><span class="dir"><b class="mono">' + App.fmt(FC.totalLancamentos(S, cart.id, prox)) + '</b><i class="seta-dobra">⌄</i></span></h3></summary>' +
+      (lanc.length ? '<div class="lista">' + lanc.map(linhaGasto).join('') + '</div>' : '<div class="vazio">Nenhuma parcela ou fixa para o próximo mês ainda</div>') + '</details>';
   }
   App.acts.irMes = function (el) { App.cur = el.dataset.k; App.render(); window.scrollTo(0, 0); };
   App.acts.editarAjuste = function (el) {
@@ -181,6 +183,8 @@
   const renderOrig = App.render;
   App.render = function () {
     renderOrig();
+    const pf = document.getElementById('proxFatura');
+    if (pf) pf.addEventListener('toggle', function () { App.ui.proxAberta = pf.open; App.salvarUI(); });
     const f = document.getElementById('formCompra');
     if (f) f.onsubmit = function (ev) { ev.preventDefault(); adicionarCompra(f); };
     const at = document.querySelector('.cartao-tab.ativo');
