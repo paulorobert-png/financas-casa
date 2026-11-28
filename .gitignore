@@ -1,0 +1,6 @@
+# dados pessoais nunca vão para o repositório
+*.csv
+*.xlsx
+financas-casa-backup-*.json
+testes/prints/
+testes/e2e.js

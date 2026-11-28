@@ -1,0 +1,496 @@
+/* Finanças Casa — base da interface + aba Mês */
+(function () {
+  'use strict';
+  const FC = window.FC;
+  const CHAVE = 'financasCasa.v2';
+  const CHAVE_ANT = 'financasCasa.v1';
+  const CHAVE_UI = 'financasCasa.ui';
+
+  const App = window.App = { S: null, cur: FC.hojeKey(), tab: 'mes', ui: {}, views: {}, acts: {}, chg: {} };
+
+  // ---------- helpers ----------
+  const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  App.fmt = function (v) { return BRL.format(Number(v) || 0); };
+  App.num = function (v) { return (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  App.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  App.$ = function (s, el) { return (el || document).querySelector(s); };
+  App.hojeISO = function () { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  App.dataBR = function (iso) { if (!iso) return ''; const p = iso.split('-'); return p[2] + '/' + p[1]; };
+  App.classeSinal = function (v) { return v < 0 ? 'neg' : v > 0 ? 'pos' : ''; };
+  App.mes = function () { return FC.garantirMes(App.S, App.cur); };
+
+  // ---------- persistência ----------
+  App.carregar = function () {
+    let S = null;
+    try { S = JSON.parse(localStorage.getItem(CHAVE) || 'null'); } catch (e) { S = null; }
+    App.S = S ? FC.normalizarEstado(S) : null;
+    try { App.ui = JSON.parse(localStorage.getItem(CHAVE_UI) || '{}') || {}; } catch (e) { App.ui = {}; }
+    if (App.ui.cur) App.cur = App.ui.cur;
+    if (App.ui.tab) App.tab = App.ui.tab;
+  };
+  App.salvarUI = function () {
+    App.ui.cur = App.cur; App.ui.tab = App.tab;
+    try { localStorage.setItem(CHAVE_UI, JSON.stringify(App.ui)); } catch (e) { /* sem espaço */ }
+  };
+  // Grava o estado; tocar=true marca alteração do usuário (dispara sincronização)
+  App.salvar = function (tocar) {
+    if (!App.S) return;
+    if (tocar !== false) App.S.atualizadoEm = Date.now();
+    try { localStorage.setItem(CHAVE, JSON.stringify(App.S)); }
+    catch (e) { App.toast('Não consegui salvar no aparelho: ' + e.message); }
+    if (tocar !== false && window.Sync) window.Sync.agendar();
+  };
+  App.substituirEstado = function (S, tocar) {
+    App.S = FC.normalizarEstado(S);
+    App.salvar(tocar);
+    App.render();
+  };
+  // Executa uma alteração, salva e redesenha
+  App.mudar = function (fn) { fn(App.S); App.salvar(); App.render(); };
+
+  // ---------- toast ----------
+  let toastT = null;
+  App.toast = function (msg, acao) {
+    const t = App.$('#toast');
+    t.innerHTML = '<span>' + App.esc(msg) + '</span>' + (acao ? '<button type="button" id="toastBtn">' + App.esc(acao.txt) + '</button>' : '');
+    t.hidden = false;
+    if (acao) App.$('#toastBtn').onclick = function () { t.hidden = true; acao.fn(); };
+    clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, acao ? 6000 : 2600);
+  };
+
+  // ---------- modal ----------
+  // opts: { titulo, corpo (html), botoes: [{txt, cls, acao(dados, form) -> false mantém aberto, esq:true}] , aoAbrir(form) }
+  App.modal = function (opts) {
+    const fundo = App.$('#modalFundo'), form = App.$('#modal');
+    const bt = opts.botoes || [{ txt: 'Fechar' }];
+    const esq = bt.filter(function (b) { return b.esq; }), dir = bt.filter(function (b) { return !b.esq; });
+    function htmlBtn(b) { return '<button type="' + (b.principal ? 'submit' : 'button') + '" class="btn ' + (b.cls || '') + '" data-mi="' + bt.indexOf(b) + '">' + App.esc(b.txt) + '</button>'; }
+    form.innerHTML = '<h2>' + App.esc(opts.titulo || '') + '</h2>' + (opts.corpo || '') +
+      '<div class="rodape"><div class="esq">' + esq.map(htmlBtn).join('') + '</div>' + dir.map(htmlBtn).join('') + '</div>';
+    fundo.hidden = false;
+    function dados() {
+      const o = {};
+      form.querySelectorAll('[name]').forEach(function (el) {
+        if (el.type === 'checkbox') o[el.name] = el.checked;
+        else if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; }
+        else o[el.name] = el.value;
+      });
+      return o;
+    }
+    function rodar(b) {
+      if (!b) return;
+      if (b.acao) { const r = b.acao(dados(), form); if (r === false) return; }
+      App.fecharModal();
+    }
+    form.onclick = function (ev) {
+      const el = ev.target.closest('[data-mi]');
+      if (el && el.type !== 'submit') { ev.preventDefault(); rodar(bt[+el.dataset.mi]); }
+    };
+    form.onsubmit = function (ev) { ev.preventDefault(); rodar(bt.find(function (b) { return b.principal; })); };
+    fundo.onclick = function (ev) { if (ev.target === fundo) App.fecharModal(); };
+    if (opts.aoAbrir) opts.aoAbrir(form);
+    const foco = form.querySelector('[autofocus]');
+    if (foco && window.matchMedia('(min-width: 721px)').matches) setTimeout(function () { foco.focus(); if (foco.select) foco.select(); }, 30);
+  };
+  App.fecharModal = function () { App.$('#modalFundo').hidden = true; App.$('#modal').innerHTML = ''; };
+  App.confirmar = function (msg, fn, txt) {
+    App.modal({ titulo: 'Confirmar', corpo: '<p>' + App.esc(msg) + '</p>', botoes: [{ txt: 'Cancelar' }, { txt: txt || 'Confirmar', cls: 'pri', principal: true, acao: function () { fn(); } }] });
+  };
+  App.campo = function (rot, nome, valor, extra) {
+    return '<label class="campo"><span>' + App.esc(rot) + '</span><input name="' + nome + '" value="' + App.esc(valor == null ? '' : valor) + '" ' + (extra || '') + '></label>';
+  };
+  App.campoValor = function (rot, nome, valor, extra) {
+    return App.campo(rot, nome, valor == null || valor === '' ? '' : App.num(valor), 'inputmode="decimal" placeholder="0,00" ' + (extra || ''));
+  };
+  App.lerValor = function (txt, rot) {
+    const v = FC.parseValor(txt);
+    if (v == null) { App.toast('Valor inválido' + (rot ? ' em ' + rot : '')); return null; }
+    return v;
+  };
+
+  // ---------- render geral ----------
+  App.render = function () {
+    document.querySelectorAll('#abas button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tab === App.tab); });
+    App.$('#mesTitulo').textContent = FC.nomeMes(App.cur);
+    App.$('#mesPicker').value = App.cur;
+    App.$('#mesNav').style.visibility = (App.tab === 'dash' || App.tab === 'ajustes') ? 'hidden' : '';
+    const main = App.$('#app');
+    if (!App.S) { main.innerHTML = App.telaInicial(); App.ligarCofre(); App.salvarUI(); return; }
+    if (App.tab !== 'dash' && App.tab !== 'ajustes' && !App.S.meses[App.cur]) { FC.garantirMes(App.S, App.cur); App.salvar(false); }
+    const v = App.views[App.tab] || App.views.mes;
+    main.innerHTML = v();
+    if (App.depois) { const f = App.depois; App.depois = null; f(); }
+    if (App.tab === 'dash' && App.desenharDash) App.desenharDash();
+    App.salvarUI();
+  };
+
+  App.telaInicial = function () {
+    const temCofre = !!window.DADOS_CRIPT;
+    let antigo = false;
+    try { antigo = !!localStorage.getItem(CHAVE_ANT); } catch (e) { antigo = false; }
+    return '<div class="card boas-vindas">' +
+      '<div class="cofre-anel"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4"/></svg></div>' +
+      (temCofre
+        ? '<h2>Histórico pronto para abrir</h2><p>Todo o histórico da planilha (' + App.esc(window.DADOS_CRIPT.resumo || '') + ') já está no app, protegido por senha porque o site é público. Digite a senha uma vez neste aparelho.</p>' +
+          '<form id="formCofre" class="grade" style="gap:10px;max-width:340px;margin:0 auto" autocomplete="off">' +
+          '<input class="inp" name="senha" type="password" placeholder="Senha" autocomplete="current-password" style="text-align:center;font-size:17px" required>' +
+          '<button class="btn pri" type="submit">🔓 Abrir meu histórico</button></form>'
+        : '<h2>Bem-vindo</h2><p>Importe a planilha ou restaure um backup.</p>') +
+      '<details style="margin-top:16px"><summary class="nota" style="cursor:pointer">Outras opções</summary><div class="linha-btns" style="justify-content:center;margin-top:10px">' +
+      (antigo ? '<button class="btn" data-act="usarAntigo">Usar dados da versão anterior</button>' : '') +
+      '<button class="btn" data-act="importarCSV">📄 Importar planilha (CSV)</button>' +
+      '<button class="btn" data-act="importarJSON">♻️ Restaurar backup</button>' +
+      '<button class="btn" data-act="comecarZero">Começar do zero</button></div></details></div>';
+  };
+
+  // Decifra o histórico embutido (dados.js) com a senha. AES-GCM + PBKDF2 (Web Crypto).
+  App.abrirCofre = async function (senha) {
+    const d = window.DADOS_CRIPT;
+    const b64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveKey']);
+    const chave = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(d.salt), iterations: d.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const txt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(d.iv) }, chave, b64(d.ct));
+    return JSON.parse(new TextDecoder().decode(txt));
+  };
+  App.ligarCofre = function () {
+    const f = document.getElementById('formCofre');
+    if (!f) return;
+    f.onsubmit = async function (ev) {
+      ev.preventDefault();
+      const bt = f.querySelector('button'); bt.disabled = true; bt.textContent = 'Abrindo…';
+      try {
+        const S = await App.abrirCofre(f.senha.value);
+        App.cur = FC.hojeKey(); App.tab = 'mes';
+        App.substituirEstado(S, false);
+        App.toast('Histórico carregado: ' + Object.keys(S.meses).length + ' meses');
+      } catch (e) {
+        bt.disabled = false; bt.textContent = '🔓 Abrir meu histórico';
+        App.toast(window.isSecureContext === false ? 'Abra pelo link https do site' : 'Senha incorreta');
+      }
+    };
+  };
+  App.acts.usarAntigo = function () {
+    try { App.substituirEstado(JSON.parse(localStorage.getItem(CHAVE_ANT))); } catch (e) { App.toast('Não consegui ler os dados antigos'); }
+  };
+
+  // ---------- aba Mês ----------
+  const MES3 = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+  App.diasAte = function (iso) { return Math.round((new Date(iso + 'T12:00') - new Date(App.hojeISO() + 'T12:00')) / 864e5); };
+  function statusVenc(ct) {
+    if (ct.pago || !ct.venc) return '';
+    const d = App.diasAte(ct.venc);
+    return d < 0 ? 'atraso' : d <= 3 ? 'breve' : '';
+  }
+  App.dataBadge = function (iso) {
+    if (!iso) return '<div class="data"><b>--</b><small>S/D</small></div>';
+    const p = iso.split('-');
+    return '<div class="data"><b>' + p[2] + '</b><small>' + MES3[+p[1] - 1] + '</small></div>';
+  };
+  function linhaConta(S, k, ct) {
+    const v = FC.valorConta(S, k, ct);
+    const st = statusVenc(ct);
+    let tags = '';
+    if (ct.tipo === 'cartao') {
+      const n = FC.lancamentos(S, ct.refId, k).length;
+      tags += '<span class="tag blue">💳 cartão' + (n ? ' · ' + n + ' lanç.' : '') + '</span>';
+    } else if (ct.tipo === 'fin') tags += '<span class="tag or">financiamento</span>';
+    else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
+    if (st === 'atraso') tags += '<span class="tag bad">vencida há ' + (-App.diasAte(ct.venc)) + 'd</span>';
+    else if (st === 'breve') { const d = App.diasAte(ct.venc); tags += '<span class="tag or">' + (d === 0 ? 'vence hoje' : 'em ' + d + 'd') + '</span>'; }
+    if (ct.pago && ct.pagoEm) tags += '<span class="tag ok">pago ' + App.dataBR(ct.pagoEm) + '</span>';
+    return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="editarConta" data-id="' + ct.id + '">' + App.dataBadge(ct.venc) +
+      '<div style="min-width:0"><div class="nome">' + App.esc(FC.rotuloConta(S, k, ct)) + '</div><div class="sub">' + tags + '</div></div>' +
+      '<div class="valor">' + App.fmt(v) + '</div>' +
+      '<button type="button" class="btn-pagar' + (ct.pago ? ' feito' : '') + '" data-act="pagar" data-id="' + ct.id + '" title="' + (ct.pago ? 'Desfazer pagamento' : 'Marcar como paga') + '">✓</button></div>';
+  }
+  App.anelHTML = function (feitos, total, rotulo) {
+    const r = 52, c = 2 * Math.PI * r, p = total ? feitos / total : 0;
+    return '<div class="anel"><i class="orbita"></i><svg viewBox="0 0 120 120"><defs><linearGradient id="gradAnel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EC7211"/><stop offset="1" stop-color="#FFC266"/></linearGradient></defs>' +
+      '<circle class="ticks" cx="60" cy="60" r="44"/><circle class="trilho" cx="60" cy="60" r="' + r + '"/>' +
+      '<circle class="prog" cx="60" cy="60" r="' + r + '" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - p)).toFixed(1) + '"/></svg>' +
+      '<div class="anel-centro"><b>' + feitos + '<span class="mut" style="font-size:.55em">/' + total + '</span></b><small>' + App.esc(rotulo) + '</small></div></div>';
+  };
+  App.kpisHTML = function (t) {
+    return '<div class="kpis">' +
+      '<div class="kpi ent"><small>Entradas</small><b class="pos">' + App.fmt(t.entradas) + '</b></div>' +
+      '<div class="kpi sai"><small>Saídas</small><b class="neg">' + App.fmt(t.saidas) + '</b></div>' +
+      '<div class="kpi sob"><small>Sobra</small><b class="' + App.classeSinal(t.sobra) + '">' + App.fmt(t.sobra) + '</b></div>' +
+      '<div class="kpi pag"><small>Falta pagar</small><b>' + App.fmt(t.aPagar) + '</b><span class="det">pago ' + App.fmt(t.pago) + '</span></div></div>';
+  };
+  function proximoHTML(S, k, m, abertas, t) {
+    const hoje = App.hojeISO();
+    const futuras = abertas.filter(function (c) { return c.venc && c.venc >= hoje; });
+    const atrasadas = abertas.filter(function (c) { return c.venc && c.venc < hoje; });
+    const alvo = futuras[0] || null;
+    let h = '<div class="card proximo"><h3>Próximo vencimento' + (atrasadas.length ? '<span class="dir"><span class="tag bad">' + atrasadas.length + ' vencida' + (atrasadas.length > 1 ? 's' : '') + '</span></span>' : '') + '</h3>';
+    if (alvo) {
+      const d = App.diasAte(alvo.venc);
+      h += '<div class="alvo">' + App.dataBadge(alvo.venc) + '<div style="min-width:0;flex:1"><div class="nome" style="font-weight:800">' + App.esc(FC.rotuloConta(S, k, alvo)) + '</div>' +
+        '<div class="mono" style="font-weight:800">' + App.fmt(FC.valorConta(S, k, alvo)) + '</div></div>' +
+        '<div class="contagem">' + (d === 0 ? 'HOJE' : d + '<small>dias</small>') + '</div></div>';
+    } else if (!abertas.length) h += '<div class="vazio">Tudo pago neste mês ✓</div>';
+    else h += '<div class="nota">Sem vencimentos futuros em aberto.</div>';
+    h += '<div class="segmentos" style="grid-template-columns:repeat(' + Math.max(1, t.qtd) + ',1fr)" title="' + t.qtdPagas + ' de ' + t.qtd + ' pagas">' +
+      m.contas.slice().sort(function (a, b) { return (b.pago ? 1 : 0) - (a.pago ? 1 : 0); }).map(function (c) { return '<i class="' + (c.pago ? 'on' : c === alvo ? 'atual' : '') + '"></i>'; }).join('') + '</div>';
+    (m.notas || []).forEach(function (n) { h += '<div class="lembrete">📌 ' + App.esc(n) + '</div>'; });
+    return h + '</div>';
+  }
+
+  App.views.mes = function () {
+    const S = App.S, k = App.cur, m = App.mes();
+    const t = FC.totaisMes(S, k);
+    const ord = function (a, b) { return (a.venc || '9') < (b.venc || '9') ? -1 : (a.venc || '9') > (b.venc || '9') ? 1 : 0; };
+    const abertas = m.contas.filter(function (c) { return !c.pago; }).sort(ord);
+    const pagas = m.contas.filter(function (c) { return c.pago; }).sort(ord);
+    const totAb = abertas.reduce(function (s, c) { return s + FC.valorConta(S, k, c); }, 0);
+    const ents = m.entradas.map(function (e) {
+      return '<div class="item sem-data clic" data-act="editarEntrada" data-id="' + e.id + '"><div style="min-width:0"><div class="nome">' + App.esc(FC.nomeEntrada(S, e)) + '</div>' +
+        '<div class="sub">' + (e.modeloId ? '<span class="tag">todo mês</span>' : '<span class="tag or">só este mês</span>') + '</div></div>' +
+        '<div class="valor pos">' + App.fmt(e.valor) + '</div><span></span></div>';
+    }).join('') || '<div class="vazio">Nenhuma entrada neste mês</div>';
+
+    return '<div class="hero">' +
+      '<div class="card anel-box">' + App.anelHTML(t.qtdPagas, t.qtd, 'contas pagas') + '</div>' +
+      App.kpisHTML(t) + proximoHTML(S, k, m, abertas, t) + '</div>' +
+      '<div class="mes-3">' +
+      '<div class="col-esq"><div class="card"><h3>Entradas <span class="cont">' + m.entradas.length + '</span><span class="dir"><b class="pos mono">' + App.fmt(t.entradas) + '</b><button class="btn pri peq" data-act="novaEntrada">+ Entrada</button></span></h3>' +
+      '<div class="lista">' + ents + '</div></div>' +
+      '<div class="card"><h3>Resumo do mês</h3><table class="tab"><tbody>' +
+      '<tr><td>Cartões de crédito</td><td class="num">' + App.fmt(t.cartoes) + '</td></tr>' +
+      '<tr><td>Outras contas</td><td class="num">' + App.fmt(t.saidas - t.cartoes) + '</td></tr>' +
+      '<tr><td>Já pago</td><td class="num pos">' + App.fmt(t.pago) + '</td></tr>' +
+      '<tr><td>Falta pagar</td><td class="num neg">' + App.fmt(t.aPagar) + '</td></tr>' +
+      '<tr class="total"><td>Sobra</td><td class="num ' + App.classeSinal(t.sobra) + '">' + App.fmt(t.sobra) + '</td></tr>' +
+      '</tbody></table></div></div>' +
+      '<div class="card col-meio"><h3>A pagar <span class="cont">' + abertas.length + '</span><span class="dir"><b class="neg mono">' + App.fmt(totAb) + '</b><button class="btn pri peq" data-act="novaConta">+ Conta</button></span></h3>' +
+      '<div class="lista">' + (abertas.map(function (c) { return linhaConta(S, k, c); }).join('') || '<div class="vazio">Tudo pago neste mês ✓</div>') + '</div></div>' +
+      '<div class="card col-dir"><h3>Pagas <span class="cont">' + pagas.length + '</span><span class="dir"><b class="pos mono">' + App.fmt(t.pago) + '</b></span></h3>' +
+      '<div class="lista">' + (pagas.map(function (c) { return linhaConta(S, k, c); }).join('') || '<div class="vazio">Nenhuma conta paga ainda</div>') + '</div></div>' +
+      '</div>';
+  };
+
+  // ---------- ações: navegação ----------
+  App.acts.tab = function (el) { App.tab = el.dataset.tab; App.render(); window.scrollTo(0, 0); };
+  App.acts.mesAnt = function () { App.cur = FC.addMes(App.cur, -1); App.render(); };
+  App.acts.mesProx = function () { App.cur = FC.addMes(App.cur, 1); App.render(); };
+
+  // ---------- ações: contas ----------
+  App.acts.pagar = function (el, ev) {
+    ev.stopPropagation();
+    const m = App.mes(), ct = m.contas.find(function (c) { return c.id === el.dataset.id; });
+    if (!ct) return;
+    const nome = FC.rotuloConta(App.S, App.cur, ct);
+    App.mudar(function () { ct.pago = !ct.pago; ct.pagoEm = ct.pago ? App.hojeISO() : null; });
+    if (ct.pago) App.toast(nome + ' foi para Pagas', { txt: 'Desfazer', fn: function () { App.mudar(function () { ct.pago = false; ct.pagoEm = null; }); } });
+  };
+
+  App.acts.novaConta = function () {
+    const k = App.cur;
+    App.modal({
+      titulo: 'Nova conta · ' + FC.nomeMes(k),
+      corpo: '<div class="seg" id="segTipo">' +
+        '<button type="button" class="ativo" data-t="fixa">Todo mês</button><button type="button" data-t="unica">Só este mês</button>' +
+        '<button type="button" data-t="parc">Parcelada</button><button type="button" data-t="cartao">Cartão novo</button></div>' +
+        '<input type="hidden" name="tipo" value="fixa">' +
+        App.campo('Nome', 'nome', '', 'autofocus required placeholder="Ex.: Luz, Internet, Escola"') +
+        '<div class="form-linha">' + App.campoValor('Valor', 'valor', '') + App.campo('Dia do vencimento', 'dia', '10', 'inputmode="numeric"') + '</div>' +
+        '<div id="boxParc" hidden>' + App.campo('Parcela deste mês / total', 'parc', '1/2', 'placeholder="1/5"') + '<p class="nota">Nos próximos meses ela segue sozinha: 2/5, 3/5…</p></div>' +
+        '<p class="nota" id="notaTipo">Aparece de novo todo mês com o mesmo valor (dá para mudar o valor em cada mês).</p>',
+      aoAbrir: function (f) {
+        const notas = { fixa: 'Aparece de novo todo mês com o mesmo valor (dá para mudar o valor em cada mês).', unica: 'Só neste mês.', parc: 'Aparece até a última parcela.', cartao: 'Cria um cartão. A fatura soma os lançamentos da aba Cartões.' };
+        f.querySelector('#segTipo').onclick = function (ev) {
+          const b = ev.target.closest('button'); if (!b) return;
+          f.querySelectorAll('#segTipo button').forEach(function (x) { x.classList.toggle('ativo', x === b); });
+          f.querySelector('[name=tipo]').value = b.dataset.t;
+          f.querySelector('#boxParc').hidden = b.dataset.t !== 'parc';
+          f.querySelector('[name=valor]').closest('.campo').hidden = b.dataset.t === 'cartao';
+          f.querySelector('#notaTipo').textContent = notas[b.dataset.t];
+        };
+      },
+      botoes: [{ txt: 'Cancelar' }, {
+        txt: 'Adicionar', cls: 'pri', principal: true, acao: function (d) {
+          const nome = FC.normNome(d.nome);
+          if (!nome) { App.toast('Informe o nome'); return false; }
+          const dia = Math.min(31, Math.max(1, parseInt(d.dia, 10) || 10));
+          if (d.tipo === 'cartao') {
+            App.mudar(function (S) { S.cartoes.push({ id: FC.uid(), nome: nome, dia: dia, inicio: k, fim: null }); FC.reconciliar(S, k); });
+            App.toast('Cartão ' + nome + ' criado');
+            return;
+          }
+          const v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
+          if (d.tipo === 'unica') {
+            App.mudar(function () { App.mes().contas.push({ id: FC.uid(), tipo: 'conta', nome: nome, valor: v, venc: FC.vencDe(App.S, k, dia), pago: false, pagoEm: null }); });
+          } else if (d.tipo === 'parc') {
+            const p = FC.parseParcela(d.parc);
+            if (!p) { App.toast('Parcela no formato 1/5'); return false; }
+            App.mudar(function (S) { S.modelos.contas.push({ id: FC.uid(), nome: nome, valor: v, dia: dia, inicio: k, fim: null, pIni: p.ini, pTotal: p.total }); FC.reconciliar(S, k); });
+          } else {
+            App.mudar(function (S) { S.modelos.contas.push({ id: FC.uid(), nome: nome, valor: v, dia: dia, inicio: k, fim: null }); FC.reconciliar(S, k); });
+          }
+          App.toast(nome + ' adicionada');
+        }
+      }]
+    });
+  };
+
+  App.acts.editarConta = function (el) {
+    const S = App.S, k = App.cur, m = App.mes();
+    const ct = m.contas.find(function (c) { return c.id === el.dataset.id; });
+    if (!ct) return;
+    if (ct.tipo === 'cartao') { App.ui.cartao = ct.refId; App.tab = 'cartoes'; App.render(); window.scrollTo(0, 0); return; }
+    const mod = ct.modeloId ? FC.acharModeloConta(S, ct.modeloId) : null;
+    const fin = ct.tipo === 'fin' ? FC.acharFin(S, ct.refId) : null;
+    const rec = !!mod;
+    let corpo = (fin ? '<p class="nota">Parcela de <b>' + App.esc(fin.nome) + '</b>. Total de parcelas e histórico ficam na aba 🚗 Carro/Empr.</p>' :
+      App.campo('Nome', 'nome', mod ? mod.nome : ct.nome, 'required')) +
+      '<div class="form-linha">' + App.campoValor('Valor neste mês', 'valor', ct.valor, 'autofocus') +
+      '<label class="campo"><span>Vencimento</span><input type="date" name="venc" value="' + App.esc(ct.venc || '') + '"></label></div>' +
+      (rec ? '<label class="check"><input type="checkbox" name="propagar" checked> Usar este valor também nos próximos meses</label>' : '') +
+      (fin ? '<label class="check"><input type="checkbox" name="propagarFin"> Mudar o valor da parcela do financiamento (próximos meses)</label>' : '') +
+      (mod && mod.pTotal ? '<p class="nota">Parcelada: ' + App.esc(FC.rotuloConta(S, k, ct)) + ' (começou em ' + FC.nomeMes(mod.inicio) + ').</p>' : '');
+    const botoes = [];
+    if (rec) {
+      botoes.push({ txt: 'Tirar só deste mês', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { m.excluidos['m:' + mod.id] = true; m.contas = m.contas.filter(function (c) { return c !== ct; }); }); App.toast('Removida deste mês'); } });
+      botoes.push({ txt: 'Parar de repetir', cls: 'perigo peq', esq: true, acao: function () {
+        App.confirmar('Parar "' + mod.nome + '" a partir de ' + FC.nomeMes(k) + '? Os meses anteriores ficam como estão.', function () {
+          App.mudar(function (S2) { mod.fim = FC.addMes(k, -1); if (mod.fim < mod.inicio) S2.modelos.contas = S2.modelos.contas.filter(function (x) { return x !== mod; }); m.contas = m.contas.filter(function (c) { return c !== ct; }); FC.reconciliar(S2, k); });
+        }, 'Parar');
+        return false; // o modal de confirmação assume a tela
+      } });
+    } else if (fin) {
+      botoes.push({ txt: 'Tirar deste mês', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { m.excluidos['f:' + fin.id] = true; m.contas = m.contas.filter(function (c) { return c !== ct; }); }); } });
+    } else {
+      botoes.push({ txt: 'Excluir', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { m.contas = m.contas.filter(function (c) { return c !== ct; }); }); App.toast('Conta excluída'); } });
+    }
+    botoes.push({ txt: 'Cancelar' });
+    botoes.push({
+      txt: 'Salvar', cls: 'pri', principal: true, acao: function (d) {
+        const v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
+        App.mudar(function (S2) {
+          ct.valor = v;
+          if (d.venc) ct.venc = d.venc;
+          if (!fin) {
+            const nome = FC.normNome(d.nome) || ct.nome;
+            if (mod) { mod.nome = nome; if (d.venc) mod.dia = +d.venc.slice(8, 10); } else ct.nome = nome;
+            ct.nome = nome;
+          }
+          if (mod && d.propagar) { mod.valor = v; FC.propagarValorModelo(S2, 'conta', mod.id, v, FC.addMes(k, 1)); }
+          if (fin && d.propagarFin) {
+            fin.parcela = v;
+            FC.chavesMeses(S2).forEach(function (x) { if (x > k) S2.meses[x].contas.forEach(function (c) { if (c.tipo === 'fin' && c.refId === fin.id && !c.pago) c.valor = v; }); });
+          }
+        });
+      }
+    });
+    App.modal({ titulo: FC.rotuloConta(S, k, ct), corpo: corpo, botoes: botoes });
+  };
+
+  // ---------- ações: entradas ----------
+  App.acts.novaEntrada = function () {
+    const k = App.cur;
+    App.modal({
+      titulo: 'Nova entrada · ' + FC.nomeMes(k),
+      corpo: App.campo('Nome', 'nome', '', 'autofocus placeholder="Ex.: Salário, Reembolso"') + App.campoValor('Valor', 'valor', '') +
+        '<label class="check"><input type="checkbox" name="fixa" checked> Repetir todo mês</label>',
+      botoes: [{ txt: 'Cancelar' }, {
+        txt: 'Adicionar', cls: 'pri', principal: true, acao: function (d) {
+          const nome = FC.normNome(d.nome); if (!nome) { App.toast('Informe o nome'); return false; }
+          const v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
+          App.mudar(function (S) {
+            if (d.fixa) { S.modelos.entradas.push({ id: FC.uid(), nome: nome, valor: v, inicio: k, fim: null }); FC.reconciliar(S, k); }
+            else App.mes().entradas.push({ id: FC.uid(), nome: nome, valor: v });
+          });
+        }
+      }]
+    });
+  };
+  App.acts.editarEntrada = function (el) {
+    const S = App.S, k = App.cur, m = App.mes();
+    const e = m.entradas.find(function (x) { return x.id === el.dataset.id; });
+    if (!e) return;
+    const mod = e.modeloId ? FC.acharModeloEntrada(S, e.modeloId) : null;
+    const botoes = [];
+    if (mod) {
+      botoes.push({ txt: 'Tirar só deste mês', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { m.excluidos['e:' + mod.id] = true; m.entradas = m.entradas.filter(function (x) { return x !== e; }); }); } });
+      botoes.push({ txt: 'Parar de repetir', cls: 'perigo peq', esq: true, acao: function () {
+        App.mudar(function (S2) { mod.fim = FC.addMes(k, -1); if (mod.fim < mod.inicio) S2.modelos.entradas = S2.modelos.entradas.filter(function (x) { return x !== mod; }); m.entradas = m.entradas.filter(function (x) { return x !== e; }); FC.reconciliar(S2, k); });
+      } });
+    } else botoes.push({ txt: 'Excluir', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { m.entradas = m.entradas.filter(function (x) { return x !== e; }); }); } });
+    botoes.push({ txt: 'Cancelar' });
+    botoes.push({
+      txt: 'Salvar', cls: 'pri', principal: true, acao: function (d) {
+        const v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
+        App.mudar(function (S2) {
+          const nome = FC.normNome(d.nome) || e.nome;
+          e.valor = v; e.nome = nome;
+          if (mod) { mod.nome = nome; if (d.propagar) { mod.valor = v; FC.propagarValorModelo(S2, 'entrada', mod.id, v, FC.addMes(k, 1)); } }
+        });
+      }
+    });
+    App.modal({
+      titulo: 'Entrada', botoes: botoes,
+      corpo: App.campo('Nome', 'nome', FC.nomeEntrada(S, e)) + App.campoValor('Valor neste mês', 'valor', e.valor, 'autofocus') +
+        (mod ? '<label class="check"><input type="checkbox" name="propagar" checked> Usar este valor também nos próximos meses</label>' : '')
+    });
+  };
+
+  // ---------- importação / backup ----------
+  App.escolherArquivo = function (accept, fn) {
+    const inp = App.$('#arquivo');
+    inp.value = ''; inp.accept = accept;
+    inp.onchange = function () {
+      const f = inp.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = function () { fn(String(r.result), f.name); };
+      r.onerror = function () { App.toast('Não consegui ler o arquivo'); };
+      r.readAsText(f, 'utf-8');
+    };
+    inp.click();
+  };
+  App.acts.importarCSV = function () {
+    App.escolherArquivo('.csv,text/csv', function (txt) {
+      let r;
+      try { r = FC.importarPlanilhaCSV(txt, App.S); } catch (e) { App.toast(e.message); return; }
+      const fazer = function () {
+        App.cur = r.meses[r.meses.length - 1];
+        App.tab = 'mes';
+        App.substituirEstado(r.estado);
+        App.toast(r.meses.length + ' meses importados. Confira o total de parcelas em Carro/Empr.');
+      };
+      if (App.S && Object.keys(App.S.meses).length) App.confirmar('Importar a planilha substitui os dados atuais deste aparelho (' + r.meses.length + ' meses encontrados). Continuar?', fazer, 'Importar');
+      else fazer();
+    });
+  };
+  App.acts.importarJSON = function () {
+    App.escolherArquivo('.json,application/json', function (txt) {
+      let S;
+      try { S = JSON.parse(txt); if (!S || !S.meses) throw new Error(); } catch (e) { App.toast('Arquivo de backup inválido'); return; }
+      App.confirmar('Restaurar o backup substitui os dados atuais. Continuar?', function () { App.substituirEstado(S); App.toast('Backup restaurado'); }, 'Restaurar');
+    });
+  };
+  App.acts.exportarJSON = function () {
+    const blob = new Blob([JSON.stringify(App.S, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'financas-casa-backup-' + App.hojeISO() + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  };
+  App.acts.comecarZero = function () { App.substituirEstado(FC.estadoVazio()); App.toast('Pronto! Comece adicionando entradas e contas.'); };
+
+  // ---------- eventos globais ----------
+  document.addEventListener('click', function (ev) {
+    const el = ev.target.closest('[data-act]');
+    if (!el || el.closest('#modal')) return;
+    const fn = App.acts[el.dataset.act];
+    if (fn) { ev.preventDefault(); fn(el, ev); }
+  });
+  document.addEventListener('change', function (ev) {
+    const el = ev.target.closest('[data-chg]');
+    if (el && !el.closest('#modal') && App.chg[el.dataset.chg]) App.chg[el.dataset.chg](el, ev);
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !App.$('#modalFundo').hidden) App.fecharModal();
+    if (ev.key === 'Enter' && ev.target.matches && ev.target.matches('[data-chg]') && ev.target.tagName === 'INPUT') ev.target.blur();
+  });
+})();

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1b2432">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Finanças">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Finanças Casa</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css?v=2">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-mes" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15.5" r="1.6"/></symbol>
+    <symbol id="i-cartao" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19M6.5 15h4"/></symbol>
+    <symbol id="i-carro" viewBox="0 0 24 24"><path d="M4 16v-3.5L6.2 7.6A2 2 0 0 1 8 6.5h8a2 2 0 0 1 1.8 1.1L20 12.5V16"/><path d="M3 16h18v2.5H3zM4 12.5h16"/><circle cx="7.5" cy="18.5" r="1.5"/><circle cx="16.5" cy="18.5" r="1.5"/></symbol>
+    <symbol id="i-casa" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/></symbol>
+    <symbol id="i-dash" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/><circle cx="16" cy="9" r="2"/></symbol>
+    <symbol id="i-ajuste" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  </svg>
+
+  <header class="topo">
+    <div class="topo-grade" aria-hidden="true"></div>
+    <div class="topo-linha">
+      <div class="marca">
+        <span class="logo"><img src="icon.svg" alt="" width="30" height="30"><i class="logo-anel"></i></span>
+        <span class="marca-txt">Finanças <b>Casa</b></span>
+      </div>
+      <div class="mes-nav" id="mesNav">
+        <button class="ico" data-act="mesAnt" aria-label="Mês anterior">‹</button>
+        <label class="mes-titulo"><span id="mesTitulo">—</span><input type="month" id="mesPicker" aria-label="Escolher mês"></label>
+        <button class="ico" data-act="mesProx" aria-label="Próximo mês">›</button>
+      </div>
+      <button class="live" id="syncBadge" data-act="tab" data-tab="ajustes" title="Sincronização"><i></i><span>LOCAL</span></button>
+    </div>
+    <nav class="abas" id="abas">
+      <button data-act="tab" data-tab="mes"><svg><use href="#i-mes"/></svg><span>Mês</span></button>
+      <button data-act="tab" data-tab="cartoes"><svg><use href="#i-cartao"/></svg><span>Cartões</span></button>
+      <button data-act="tab" data-tab="fin"><svg><use href="#i-carro"/></svg><span>Carro/Empr.</span></button>
+      <button data-act="tab" data-tab="aluguel"><svg><use href="#i-casa"/></svg><span>Aluguel</span></button>
+      <button data-act="tab" data-tab="dash"><svg><use href="#i-dash"/></svg><span>Dash</span></button>
+      <button data-act="tab" data-tab="ajustes"><svg><use href="#i-ajuste"/></svg><span>Ajustes</span></button>
+    </nav>
+  </header>
+
+  <main id="app"></main>
+
+  <div class="modal-fundo" id="modalFundo" hidden>
+    <form class="modal" id="modal" autocomplete="off" novalidate></form>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+  <input type="file" id="arquivo" hidden>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+  <script src="dados.js?v=2" defer></script>
+  <script src="core.js?v=2" defer></script>
+  <script src="sync.js?v=2" defer></script>
+  <script src="app.js?v=2" defer></script>
+  <script src="cartoes.js?v=2" defer></script>
+  <script src="outros.js?v=2" defer></script>
+  <script src="dash.js?v=2" defer></script>
+  <script src="iniciar.js?v=2" defer></script>
+</body>
+</html>

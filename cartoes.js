@@ -1,0 +1,259 @@
+/* Finanças Casa — aba Cartões (fatura = soma dos lançamentos, parcelas que avançam sozinhas, compras fixas) */
+(function () {
+  'use strict';
+  const FC = window.FC, App = window.App;
+
+  function cartoesDoMes(S, k) {
+    return S.cartoes.filter(function (c) {
+      return FC.noIntervalo(k, c.inicio, c.fim) || App.mes().contas.some(function (ct) { return ct.tipo === 'cartao' && ct.refId === c.id; });
+    });
+  }
+  function contaCartao(m, id) { return m.contas.find(function (ct) { return ct.tipo === 'cartao' && ct.refId === id; }); }
+  function descricoesUsadas(S) {
+    const vistos = {};
+    S.compras.forEach(function (c) { vistos[c.desc] = 1; });
+    return Object.keys(vistos).sort().slice(0, 300);
+  }
+
+  App.views.cartoes = function () {
+    const S = App.S, k = App.cur, m = App.mes();
+    const lista = cartoesDoMes(S, k);
+    if (!lista.length) return '<div class="card vazio">Nenhum cartão. <button class="btn pri peq" data-act="novoCartao">+ Cartão</button></div>';
+    if (!lista.some(function (c) { return c.id === App.ui.cartao; })) App.ui.cartao = lista[0].id;
+    const cart = FC.acharCartao(S, App.ui.cartao);
+    const ct = contaCartao(m, cart.id);
+    const lanc = FC.lancamentos(S, cart.id, k);
+    const totLanc = FC.totalLancamentos(S, cart.id, k);
+    const total = ct ? FC.valorConta(S, k, ct) : totLanc;
+    const cats = S.categorias;
+    if (!App.ui.cat || cats.indexOf(App.ui.cat) < 0) App.ui.cat = cats[0];
+
+    const abas = lista.map(function (c) {
+      const cc = contaCartao(m, c.id);
+      const v = cc ? FC.valorConta(S, k, cc) : FC.totalLancamentos(S, c.id, k);
+      return '<button class="cartao-tab' + (c.id === cart.id ? ' ativo' : '') + '" data-act="selCartao" data-id="' + c.id + '"><b>' + App.esc(c.nome) + '</b><small>' + App.fmt(v) + (cc && cc.pago ? ' · pago ✓' : '') + '</small></button>';
+    }).join('') + '<button class="cartao-tab" data-act="novoCartao" style="min-width:auto"><b>+</b><small>Cartão</small></button>';
+
+    // agrupamento dos lançamentos
+    const fixas = lanc.filter(function (l) { return l.c.fixo; });
+    const parc = lanc.filter(function (l) { return !l.c.fixo && (l.c.pTotal || 1) > 1; });
+    const vista = lanc.filter(function (l) { return !l.c.fixo && (l.c.pTotal || 1) <= 1; });
+    function linha(l) {
+      const c = l.c;
+      const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
+      const resto = !c.fixo && c.pTotal > 1 && l.n < c.pTotal ? '<span>falta ' + App.fmt((c.pTotal - l.n) * c.valor) + '</span>' : '';
+      return '<div class="item clic" data-act="editarCompra" data-id="' + c.id + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
+        '<div class="sub"><span class="tag">' + App.esc(c.cat || 'OUTROS') + '</span>' + badge + resto + '</div></div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
+    }
+    function grupo(tit, arr) {
+      if (!arr.length) return '';
+      const s = arr.reduce(function (a, l) { return a + (Number(l.c.valor) || 0); }, 0);
+      return '<div class="secao-tit">' + tit + ' (' + arr.length + ')<span class="dir">' + App.fmt(s) + '</span></div><div class="lista">' + arr.map(linha).join('') + '</div>';
+    }
+    // resumo por categoria
+    const porCat = {};
+    lanc.forEach(function (l) { const c = l.c.cat || 'OUTROS'; porCat[c] = (porCat[c] || 0) + (Number(l.c.valor) || 0); });
+    const catOrd = Object.keys(porCat).sort(function (a, b) { return porCat[b] - porCat[a]; });
+    const maxCat = catOrd.length ? porCat[catOrd[0]] : 1;
+    const resumoCat = catOrd.map(function (c) {
+      return '<div style="display:grid;grid-template-columns:110px 1fr 90px;gap:8px;align-items:center;font-size:12px"><b>' + App.esc(c) + '</b>' +
+        '<div class="barra" style="margin:0"><span style="width:' + Math.round(porCat[c] / maxCat * 100) + '%"></span></div><span style="text-align:right">' + App.fmt(porCat[c]) + '</span></div>';
+    }).join('') || '<div class="nota">Sem lançamentos</div>';
+
+    const chips = cats.map(function (c) { return '<button type="button" class="chip' + (c === App.ui.cat ? ' ativo' : '') + '" data-act="selCat" data-cat="' + App.esc(c) + '">' + App.esc(c) + '</button>'; }).join('') +
+      '<button type="button" class="chip add" data-act="novaCat">+ categoria</button>';
+
+    const fatura = ct
+      ? '<div class="cartao-visual"><div class="topo-cc"><span class="chipcc"></span><span class="nome-cc">' + App.esc(cart.nome) + ' · ' + App.esc(FC.nomeMesCurto(k)) + '</span>' +
+        '<button class="btn peq" data-act="editarCartao" data-id="' + cart.id + '">Editar</button></div>' +
+        '<div class="fatura-total">' + App.fmt(total) + '</div>' +
+        '<div class="rod-cc">' + (ct.pago ? '<span class="tag ok">paga ' + App.dataBR(ct.pagoEm) + '</span>' : '<span class="tag">vence ' + App.dataBR(ct.venc) + '</span>') +
+        '<span class="tag">lançamentos ' + App.fmt(totLanc) + '</span>' +
+        '<button class="btn ' + (ct.pago ? '' : 'ok') + ' peq" data-act="pagar" data-id="' + ct.id + '" style="margin-left:auto">' + (ct.pago ? 'Desfazer pagamento' : '✓ Fatura paga') + '</button></div></div>' +
+        '<label class="campo" style="margin-top:12px"><span>Valor sem detalhar (soma na fatura)</span>' +
+        '<input class="inp" data-chg="ajuste" data-id="' + ct.id + '" inputmode="decimal" value="' + (ct.ajuste ? App.num(ct.ajuste) : '') + '" placeholder="0,00"></label>'
+      : '<div class="vazio">A fatura deste cartão não está em ' + FC.nomeMes(k) + '. <button class="btn peq" data-act="incluirFatura" data-id="' + cart.id + '">Incluir neste mês</button></div>';
+
+    return '<div class="cartao-tabs">' + abas + '</div>' +
+      '<div class="mes-layout" style="margin-top:12px">' +
+      '<div class="col-esq">' +
+      '<div class="card"><h3>Fatura</h3>' + fatura + '</div>' +
+      '<div class="card"><h3>Novo lançamento</h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
+      '<div class="form-linha l3"><label class="campo"><span>Descrição</span><input name="desc" list="listaDesc" placeholder="Ex.: Loovi, Mercado Extra" required></label>' +
+      '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
+      '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5 (vazio = à vista)"></label></div>' +
+      '<datalist id="listaDesc">' + descricoesUsadas(S).map(function (d) { return '<option value="' + App.esc(d) + '">'; }).join('') + '</datalist>' +
+      '<div class="chips">' + chips + '</div>' +
+      '<div class="linha-btns" style="align-items:center"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês (até eu remover)</label>' +
+      '<label class="check"><input type="checkbox" name="dividir"> Valor é o total (dividir)</label>' +
+      '<button class="btn pri" style="margin-left:auto">Adicionar</button></div></form></div>' +
+      '<div class="card"><h3>Por categoria</h3><div class="grade" style="gap:6px">' + resumoCat + '</div></div>' +
+      '</div>' +
+      '<div class="card"><h3>Lançamentos <span class="mut">(' + lanc.length + ')</span><span class="dir"><b>' + App.fmt(totLanc) + '</b></span></h3>' +
+      (lanc.length ? grupo('📌 Fixas', fixas) + grupo('🔁 Parceladas', parc) + grupo('🛒 À vista', vista) : '<div class="vazio">Nenhum lançamento neste mês.</div>') +
+      '</div></div>';
+  };
+
+  // depois de desenhar, liga o formulário de lançamento
+  const renderOrig = App.render;
+  App.render = function () {
+    renderOrig();
+    const f = document.getElementById('formCompra');
+    if (f) f.onsubmit = function (ev) { ev.preventDefault(); adicionarCompra(f); };
+    const at = document.querySelector('.cartao-tab.ativo');
+    if (at) at.parentNode.scrollLeft = Math.max(0, at.offsetLeft - at.parentNode.offsetLeft - 12);
+  };
+
+  function adicionarCompra(f) {
+    const S = App.S, k = App.cur;
+    const desc = FC.normNome(f.desc.value);
+    if (!desc) { App.toast('Informe a descrição'); return; }
+    let v = App.lerValor(f.valor.value, 'valor'); if (v == null) return;
+    const fixa = f.fixa.checked;
+    let p = { ini: 1, total: 1 };
+    if (!fixa && f.parc.value.trim()) {
+      p = FC.parseParcela(f.parc.value);
+      if (!p) { App.toast('Parcela no formato 1/5'); return; }
+    }
+    if (f.dividir.checked && p.total > 1) v = FC.r2(v / p.total);
+    const c = { id: FC.uid(), cartaoId: App.ui.cartao, desc: desc, cat: App.ui.cat, valor: v, inicio: k };
+    if (fixa) { c.fixo = true; c.fim = null; } else { c.pIni = p.ini; c.pTotal = p.total; }
+    App.mudar(function () { S.compras.push(c); });
+    App.toast(desc + ' lançado' + (fixa ? ' (fixa)' : p.total > 1 ? ' (' + p.ini + '/' + p.total + ')' : ''), {
+      txt: 'Desfazer', fn: function () { App.mudar(function (S2) { S2.compras = S2.compras.filter(function (x) { return x !== c; }); }); }
+    });
+    const nf = document.getElementById('formCompra');
+    if (nf && window.matchMedia('(min-width: 721px)').matches) nf.desc.focus();
+  }
+
+  App.acts.selCartao = function (el) { App.ui.cartao = el.dataset.id; App.render(); };
+  App.acts.selCat = function (el) {
+    App.ui.cat = el.dataset.cat;
+    document.querySelectorAll('#formCompra .chip[data-cat]').forEach(function (b) { b.classList.toggle('ativo', b.dataset.cat === App.ui.cat); });
+    App.salvarUI();
+  };
+  App.acts.novaCat = function () {
+    App.modal({
+      titulo: 'Nova categoria', corpo: App.campo('Nome', 'nome', '', 'autofocus placeholder="Ex.: PADARIA"'),
+      botoes: [{ txt: 'Cancelar' }, { txt: 'Criar', cls: 'pri', principal: true, acao: function (d) {
+        const n = FC.normNome(d.nome).toUpperCase(); if (!n) return false;
+        App.mudar(function (S) { if (S.categorias.indexOf(n) < 0) S.categorias.push(n); App.ui.cat = n; });
+      } }]
+    });
+  };
+  App.chg.ajuste = function (el) {
+    const m = App.mes(), ct = m.contas.find(function (c) { return c.id === el.dataset.id; });
+    if (!ct) return;
+    const v = el.value.trim() ? FC.parseValor(el.value) : 0;
+    if (v == null) { App.toast('Valor inválido'); return; }
+    App.mudar(function () { ct.ajuste = v; });
+  };
+  App.acts.incluirFatura = function (el) {
+    App.mudar(function (S) {
+      const m = App.mes(); delete m.excluidos['c:' + el.dataset.id];
+      const cart = FC.acharCartao(S, el.dataset.id);
+      if (cart && !FC.noIntervalo(App.cur, cart.inicio, cart.fim)) {
+        m.contas.push({ id: FC.uid(), tipo: 'cartao', refId: cart.id, nome: cart.nome, ajuste: 0, venc: FC.vencDe(App.S, App.cur, cart.dia), pago: false, pagoEm: null });
+      } else FC.preencherMes(S, App.cur);
+    });
+  };
+
+  App.acts.novoCartao = function () {
+    const k = App.cur;
+    App.modal({
+      titulo: 'Novo cartão',
+      corpo: '<div class="form-linha">' + App.campo('Nome', 'nome', '', 'autofocus placeholder="Ex.: Nubank"') + App.campo('Dia do vencimento', 'dia', '10', 'inputmode="numeric"') + '</div>' +
+        '<p class="nota">A fatura aparece em todos os meses a partir de ' + FC.nomeMes(k) + '.</p>',
+      botoes: [{ txt: 'Cancelar' }, { txt: 'Criar', cls: 'pri', principal: true, acao: function (d) {
+        const nome = FC.normNome(d.nome); if (!nome) { App.toast('Informe o nome'); return false; }
+        const c = { id: FC.uid(), nome: nome, dia: Math.min(31, Math.max(1, parseInt(d.dia, 10) || 10)), inicio: k, fim: null };
+        App.mudar(function (S) { S.cartoes.push(c); FC.reconciliar(S, k); App.ui.cartao = c.id; });
+      } }]
+    });
+  };
+  App.acts.editarCartao = function (el) {
+    const S = App.S, k = App.cur, cart = FC.acharCartao(S, el.dataset.id);
+    if (!cart) return;
+    App.modal({
+      titulo: 'Cartão ' + cart.nome,
+      corpo: '<div class="form-linha">' + App.campo('Nome', 'nome', cart.nome) + App.campo('Dia do vencimento', 'dia', cart.dia, 'inputmode="numeric"') + '</div>' +
+        '<label class="check"><input type="checkbox" name="ajVenc" checked> Atualizar o vencimento das faturas não pagas a partir deste mês</label>',
+      botoes: [
+        { txt: 'Encerrar cartão', cls: 'perigo peq', esq: true, acao: function () {
+          App.confirmar('Encerrar ' + cart.nome + ' a partir de ' + FC.nomeMes(k) + '? Meses anteriores ficam como estão.', function () {
+            App.mudar(function (S2) { cart.fim = FC.addMes(k, -1); FC.reconciliar(S2, k); });
+          }, 'Encerrar');
+          return false;
+        } },
+        { txt: 'Cancelar' },
+        { txt: 'Salvar', cls: 'pri', principal: true, acao: function (d) {
+          App.mudar(function (S2) {
+            cart.nome = FC.normNome(d.nome) || cart.nome;
+            cart.dia = Math.min(31, Math.max(1, parseInt(d.dia, 10) || cart.dia));
+            FC.chavesMeses(S2).forEach(function (x) {
+              S2.meses[x].contas.forEach(function (c) {
+                if (c.tipo === 'cartao' && c.refId === cart.id) { c.nome = cart.nome; if (d.ajVenc && x >= k && !c.pago) c.venc = FC.vencDe(App.S, x, cart.dia); }
+              });
+            });
+          });
+        } }
+      ]
+    });
+  };
+
+  App.acts.editarCompra = function (el) {
+    const S = App.S, k = App.cur;
+    const c = S.compras.find(function (x) { return x.id === el.dataset.id; });
+    if (!c) return;
+    const n = FC.compraEm(c, k);
+    const catOpts = S.categorias.concat(S.categorias.indexOf(c.cat) < 0 && c.cat ? [c.cat] : []).map(function (x) { return '<option' + (x === c.cat ? ' selected' : '') + '>' + App.esc(x) + '</option>'; }).join('');
+    const cartOpts = S.cartoes.map(function (x) { return '<option value="' + x.id + '"' + (x.id === c.cartaoId ? ' selected' : '') + '>' + App.esc(x.nome) + '</option>'; }).join('');
+    let corpo = App.campo('Descrição', 'desc', c.desc) +
+      '<div class="form-linha">' + App.campoValor(c.fixo ? 'Valor por mês' : 'Valor da parcela', 'valor', c.valor, 'autofocus') +
+      '<label class="campo"><span>Categoria</span><select name="cat">' + catOpts + '</select></label></div>' +
+      '<label class="campo"><span>Cartão</span><select name="cartaoId">' + cartOpts + '</select></label>';
+    if (!c.fixo) corpo += App.campo('Parcela neste mês / total', 'parc', n + '/' + (c.pTotal || 1)) +
+      '<p class="nota">Começou em ' + FC.nomeMes(c.inicio) + '. Total da compra: ' + App.fmt((c.pTotal || 1) * c.valor) + '.</p>';
+    else corpo += '<p class="nota">Fixa desde ' + FC.nomeMes(c.inicio) + '. Mudar o valor vale a partir de ' + FC.nomeMes(k) + '.</p>';
+
+    const botoes = [];
+    if (c.fixo) {
+      botoes.push({ txt: 'Tirar só deste mês', cls: 'perigo peq', esq: true, acao: function () { App.mudar(function () { c.pular = c.pular || {}; c.pular[k] = true; }); } });
+      botoes.push({ txt: 'Remover (deste mês em diante)', cls: 'perigo peq', esq: true, acao: function () {
+        App.mudar(function (S2) { if (c.inicio >= k) S2.compras = S2.compras.filter(function (x) { return x !== c; }); else c.fim = FC.addMes(k, -1); });
+        App.toast(c.desc + ' não entra mais a partir de ' + FC.nomeMes(k));
+      } });
+    } else {
+      botoes.push({ txt: 'Excluir compra', cls: 'perigo peq', esq: true, acao: function () {
+        App.confirmar('Excluir "' + c.desc + '"' + (c.pTotal > 1 ? ' e todas as ' + c.pTotal + ' parcelas' : '') + '?', function () {
+          App.mudar(function (S2) { S2.compras = S2.compras.filter(function (x) { return x !== c; }); });
+        }, 'Excluir');
+        return false;
+      } });
+    }
+    botoes.push({ txt: 'Cancelar' });
+    botoes.push({ txt: 'Salvar', cls: 'pri', principal: true, acao: function (d) {
+      const v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
+      let p = null;
+      if (!c.fixo) { p = FC.parseParcela(d.parc); if (!p) { App.toast('Parcela no formato 2/5'); return false; } }
+      App.mudar(function (S2) {
+        const desc = FC.normNome(d.desc) || c.desc;
+        if (c.fixo && v !== c.valor && c.inicio < k) {
+          // valor novo só daqui pra frente: fecha a antiga e abre uma nova
+          const nova = Object.assign({}, c, { id: FC.uid(), inicio: k, valor: v, desc: desc, cat: d.cat, cartaoId: d.cartaoId, pular: {} });
+          c.fim = FC.addMes(k, -1);
+          S2.compras.push(nova);
+          return;
+        }
+        c.desc = desc; c.cat = d.cat; c.valor = v; c.cartaoId = d.cartaoId;
+        if (p) {
+          c.pTotal = p.total;
+          let ini = p.ini - FC.difMes(c.inicio, k);
+          if (ini < 1) { c.inicio = FC.addMes(c.inicio, 1 - ini); ini = 1; }
+          c.pIni = ini;
+        }
+      });
+    } });
+    App.modal({ titulo: c.desc, corpo: corpo, botoes: botoes });
+  };
+})();
