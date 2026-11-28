@@ -145,10 +145,42 @@
   App.campoValor = function (rot, nome, valor, extra) {
     return App.campo(rot, nome, valor == null || valor === '' ? '' : App.num(valor), 'inputmode="decimal" placeholder="0,00" ' + (extra || ''));
   };
-  App.lerValor = function (txt, rot) {
-    const v = FC.parseValor(txt);
+  // aceita conta em qualquer campo de valor ("100 + 50"); com 'atual', "+ 1000" soma no valor que já estava
+  App.lerValor = function (txt, rot, atual) {
+    const v = FC.calcular(txt, atual);
     if (v == null) { App.toast('Valor inválido' + (rot ? ' em ' + rot : '')); return null; }
     return v;
+  };
+  // Campo de valor que faz conta, com o resultado aparecendo enquanto digita
+  App.campoCalc = function (rot, nome, valor, extra) {
+    const atual = valor == null || valor === '' ? '' : valor;
+    return '<div class="campo calc"><span>' + App.esc(rot) + '</span>' +
+      '<input name="' + nome + '" class="inp" data-calc data-atual="' + atual + '" value="' + (atual === '' ? '' : App.num(atual)) + '" inputmode="decimal" autocomplete="off" placeholder="0,00" ' + (extra || '') + '>' +
+      '<div class="calc-ops">' + [['+', '+'], ['−', '-'], ['×', '*'], ['÷', '/']].map(function (o) { return '<button type="button" class="btn calc-op" data-op="' + o[1] + '">' + o[0] + '</button>'; }).join('') +
+      '<span class="calc-res" aria-live="polite"></span></div>' +
+      '<small class="nota">Dá para fazer conta: escreva <b>+ 1000</b> para somar ao valor atual, ou <b>2000 + 1000</b>.</small></div>';
+  };
+  App.ligarCalc = function (raiz) {
+    raiz.querySelectorAll('input[data-calc]').forEach(function (inp) {
+      const res = inp.parentNode.querySelector('.calc-res');
+      const atual = inp.dataset.atual === '' ? null : Number(inp.dataset.atual);
+      function mostrar() {
+        const t = inp.value.trim();
+        const conta = /[+\-*/x×÷]/.test(t.replace(/^-/, '')) || /^[+*/]/.test(t);
+        const v = FC.calcular(t, atual);
+        res.textContent = !t ? '' : v == null ? 'conta incompleta' : (conta ? '= ' + App.fmt(v) : '');
+        res.classList.toggle('erro', !!t && v == null);
+      }
+      inp.addEventListener('input', mostrar);
+      raiz.querySelectorAll('.calc-op').forEach(function (b) {
+        b.onclick = function (ev) {
+          ev.preventDefault();
+          inp.value = inp.value.replace(/\s+$/, '') + ' ' + b.dataset.op + ' ';
+          inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); mostrar();
+        };
+      });
+      mostrar();
+    });
   };
 
   // ---------- render geral ----------
@@ -343,7 +375,7 @@
       '<tr class="total"><td>Sobra</td><td class="num ' + App.classeSinal(t.sobra) + '">' + App.fmt(t.sobra) + '</td></tr>' +
       '</tbody></table></div></div>' +
       '<div class="card col-meio"><h3>A pagar <span class="cont">' + abertas.length + '</span><span class="dir"><b class="neg mono">' + App.fmt(totAb) + '</b><button class="btn pri peq" data-act="novaConta">+ Conta</button></span></h3>' +
-      '<div class="lista">' + (abertas.map(function (c) { return linhaConta(S, k, c); }).join('') || '<div class="vazio">Tudo pago neste mês ✓</div>') + '</div></div>' +
+      '<div class="lista blocos">' + (abertas.map(function (c) { return linhaConta(S, k, c); }).join('') || '<div class="vazio">Tudo pago neste mês ✓</div>') + '</div></div>' +
       '<div class="card col-dir"><h3>Pagas <span class="cont">' + pagas.length + '</span><span class="dir"><b class="pos mono">' + App.fmt(t.pago) + '</b></span></h3>' +
       '<div class="lista">' + (pagas.map(function (c) { return linhaConta(S, k, c); }).join('') || '<div class="vazio">Nenhuma conta paga ainda</div>') + '</div></div>' +
       '</div>';
@@ -527,8 +559,9 @@
     const k = App.cur;
     App.modal({
       titulo: 'Nova entrada · ' + FC.nomeMes(k),
-      corpo: App.campo('Nome', 'nome', '', 'autofocus placeholder="Ex.: Salário, Reembolso"') + App.campoValor('Valor', 'valor', '') +
+      corpo: App.campo('Nome', 'nome', '', 'autofocus placeholder="Ex.: Salário, Reembolso"') + App.campoCalc('Valor', 'valor', '') +
         '<label class="check"><input type="checkbox" name="fixa" checked> Repetir todo mês</label>',
+      aoAbrir: App.ligarCalc,
       botoes: [{ txt: 'Cancelar' }, {
         txt: 'Adicionar', cls: 'pri', principal: true, acao: function (d) {
           const nome = FC.normNome(d.nome); if (!nome) { App.toast('Informe o nome'); return false; }
@@ -556,7 +589,7 @@
     botoes.push({ txt: 'Cancelar' });
     botoes.push({
       txt: 'Salvar', cls: 'pri', principal: true, acao: function (d) {
-        const v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
+        const v = App.lerValor(d.valor, 'valor', e.valor); if (v == null) return false;
         App.mudar(function (S2) {
           const nome = FC.normNome(d.nome) || e.nome;
           e.valor = v; e.nome = nome;
@@ -565,8 +598,8 @@
       }
     });
     App.modal({
-      titulo: 'Entrada', botoes: botoes,
-      corpo: App.campo('Nome', 'nome', FC.nomeEntrada(S, e)) + App.campoValor('Valor neste mês', 'valor', e.valor, 'autofocus') +
+      titulo: 'Entrada', botoes: botoes, aoAbrir: App.ligarCalc,
+      corpo: App.campo('Nome', 'nome', FC.nomeEntrada(S, e)) + App.campoCalc('Valor neste mês', 'valor', e.valor, 'autofocus') +
         (mod ? '<label class="check"><input type="checkbox" name="propagar" checked> Usar este valor também nos próximos meses</label>' : '')
     });
   };

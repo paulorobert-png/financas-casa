@@ -57,6 +57,50 @@
     return r2(neg ? -v : v);
   }
 
+  // Faz conta no campo de valor: "2000 + 1000", "1.500,00 - 250", "300*2", "(100+50)/3".
+  // Com 'atual', começar com um sinal soma no valor que já estava: "+ 1000" em 2000,00 = 3000,00.
+  function calcular(txt, atual) {
+    let t = String(txt == null ? '' : txt).replace(/R\$/gi, '').replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+    if (!t) return null;
+    if (atual != null && /^[+\-*/]/.test(t)) t = String(r2(atual)).replace('.', ',') + t;
+    // números: "1.234,56" ou "1234,56" ou "1234.56"
+    const toks = []; const re = /(\d[\d.,]*)|([+\-*/()])/g; let m, fim = 0;
+    while ((m = re.exec(t))) {
+      if (m.index !== fim) return null; // caractere estranho
+      fim = re.lastIndex;
+      if (m[1]) { const v = parseValor(m[1]); if (v == null) return null; toks.push(v); } else toks.push(m[2]);
+    }
+    if (fim !== t.length || !toks.length) return null;
+    let i = 0;
+    function prim() {
+      const k = toks[i];
+      if (k === '-') { i++; const v = prim(); return v == null ? null : -v; }
+      if (k === '+') { i++; return prim(); }
+      if (k === '(') { i++; const v = soma(); if (toks[i] !== ')') return null; i++; return v; }
+      if (typeof k === 'number') { i++; return k; }
+      return null;
+    }
+    function mult() {
+      let v = prim();
+      while (v != null && (toks[i] === '*' || toks[i] === '/')) {
+        const op = toks[i++], b = prim(); if (b == null) return null;
+        if (op === '/' && b === 0) return null;
+        v = op === '*' ? v * b : v / b;
+      }
+      return v;
+    }
+    function soma() {
+      let v = mult();
+      while (v != null && (toks[i] === '+' || toks[i] === '-')) {
+        const op = toks[i++], b = mult(); if (b == null) return null;
+        v = op === '+' ? v + b : v - b;
+      }
+      return v;
+    }
+    const v = soma();
+    return v == null || i !== toks.length || !isFinite(v) ? null : r2(v);
+  }
+
   // ---------- estado ----------
   function estadoVazio() {
     return {
@@ -645,7 +689,7 @@
     MESES: MESES, MESES_CURTO: MESES_CURTO, CATEGORIAS_PADRAO: CATEGORIAS_PADRAO,
     uid: uid, r2: r2, mesKey: mesKey, parseMes: parseMes, addMes: addMes, difMes: difMes, hojeKey: hojeKey,
     nomeMes: nomeMes, nomeMesCurto: nomeMesCurto, dataVenc: dataVenc, vencDe: vencDe, normNome: normNome, noIntervalo: noIntervalo,
-    parseParcela: parseParcela, extrairParcelaNome: extrairParcelaNome, parseValor: parseValor,
+    parseParcela: parseParcela, extrairParcelaNome: extrairParcelaNome, parseValor: parseValor, calcular: calcular,
     estadoVazio: estadoVazio, normalizarEstado: normalizarEstado, chavesMeses: chavesMeses,
     parcelaModelo: parcelaModelo, modeloValido: modeloValido,
     acharModeloConta: acharModeloConta, acharModeloEntrada: acharModeloEntrada, acharCartao: acharCartao, acharFin: acharFin,

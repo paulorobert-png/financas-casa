@@ -48,7 +48,7 @@
     function grupo(tit, arr) {
       if (!arr.length) return '';
       const s = arr.reduce(function (a, l) { return a + (Number(l.c.valor) || 0); }, 0);
-      return '<div class="secao-tit">' + tit + ' (' + arr.length + ')<span class="dir">' + App.fmt(s) + '</span></div><div class="lista">' + arr.map(linha).join('') + '</div>';
+      return '<div class="secao-tit">' + tit + ' (' + arr.length + ')<span class="dir">' + App.fmt(s) + '</span></div><div class="lista blocos">' + arr.map(linha).join('') + '</div>';
     }
     // resumo por categoria
     const porCat = {};
@@ -90,7 +90,7 @@
       '<div class="card"><h3>Por categoria</h3><div class="grade" style="gap:6px">' + resumoCat + '</div></div>' +
       proximaFatura(S, cart, k) + '</div>' +
       '<div class="col-esq"><div class="card"><h3>Lançamentos <span class="cont">' + (lanc.length + (ct && ct.ajuste ? 1 : 0)) + '</span><span class="dir"><b class="mono">' + App.fmt(total) + '</b></span></h3>' +
-      (ct && ct.ajuste ? '<div class="secao-tit">Da planilha<span class="dir">' + App.fmt(ct.ajuste) + '</span></div><div class="lista">' +
+      (ct && ct.ajuste ? '<div class="secao-tit">Da planilha<span class="dir">' + App.fmt(ct.ajuste) + '</span></div><div class="lista blocos">' +
         '<div class="item sem-data clic" data-act="editarAjuste" data-id="' + ct.id + '"><div style="min-width:0"><div class="nome">Fatura ' + App.esc(cart.nome) + ' ' + FC.nomeMesCurto(k) + '</div><div class="sub"><span class="tag">SEM DETALHE</span><span>diferença entre o total da planilha e os gastos anotados</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div></div>' : '') +
       (lanc.length ? grupo('📌 Fixas', fixas) + grupo('🔁 Parceladas', parc) + grupo('🛒 À vista', vista) : (ct && ct.ajuste ? '' : '<div class="vazio">Nenhum lançamento neste mês.</div>')) +
       '</div></div></div>';
