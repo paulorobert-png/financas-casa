@@ -660,3 +660,17 @@ body.leitura [data-chg="aluguelFixo"], body.leitura [data-chg="taxaNome"], body.
 body.leitura .item.clic:hover { transform: none; }
 body.leitura .live { color: #9fc2ff; border-color: rgba(159,194,255,.45); }
 body.leitura .live i { background: #5b9bff; }
+
+/* ================= cor escolhida nas compras do cartão ================= */
+.cor-vermelho { --cc: #e0393e; --cf: #fdecec; } .cor-laranja { --cc: #f08a00; --cf: #fff1dd; } .cor-amarelo { --cc: #d4a500; --cf: #fff8d6; }
+.cor-verde { --cc: #0f9d58; --cf: #e5f7ee; } .cor-azul { --cc: #2f6fec; --cf: #e9f0ff; } .cor-roxo { --cc: #7c3aed; --cf: #f1eaff; }
+.cor-rosa { --cc: #db2777; --cf: #fde8f2; } .cor-cinza { --cc: #64748b; --cf: #eef1f5; }
+.item[class*="cor-"] { background: var(--cf); border-color: var(--cc); box-shadow: inset 4px 0 0 var(--cc); }
+.item[class*="cor-"] .nome { color: #142032; }
+.cores { display: flex; flex-wrap: wrap; gap: 8px; }
+.cor-op { position: relative; cursor: pointer; }
+.cor-op input { position: absolute; opacity: 0; pointer-events: none; }
+.cor-op i { display: block; width: 34px; height: 34px; border-radius: 50%; background: var(--cc); border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line2); transition: .15s; }
+.cor-op.sem-cor i { background: repeating-linear-gradient(45deg, #fff 0 5px, #e3e7ee 5px 10px); }
+.cor-op input:checked + i { box-shadow: 0 0 0 3px var(--hd), 0 0 10px rgba(0,0,0,.2); transform: scale(1.08); }
+@media (max-width: 720px) { .cor-op i { width: 40px; height: 40px; } }

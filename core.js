@@ -474,6 +474,7 @@
       if (y.desc !== x.desc) m.push('descrição ' + y.desc + ' → ' + x.desc);
       if (r2(y.valor) !== r2(x.valor)) m.push(brl(y.valor) + ' → ' + brl(x.valor));
       if (y.cat !== x.cat) m.push('categoria ' + y.cat + ' → ' + x.cat);
+      if ((y.cor || '') !== (x.cor || '')) m.push('cor ' + (x.cor || 'sem cor'));
       if (y.cartaoId !== x.cartaoId) m.push('cartão ' + nomeCartao(A, y.cartaoId) + ' → ' + cn);
       if (y.pTotal !== x.pTotal || y.pIni !== x.pIni || y.inicio !== x.inicio) m.push('parcelas ' + parc(y).trim() + ' → ' + parc(x).trim());
       if (m.length) add('cartao', 'Lançamento alterado (' + x.desc + '): ' + m.join(', '));

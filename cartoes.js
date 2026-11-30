@@ -42,7 +42,7 @@
       const c = l.c;
       const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
       const resto = !c.fixo && c.pTotal > 1 && l.n < c.pTotal ? '<span>falta ' + App.fmt((c.pTotal - l.n) * c.valor) + '</span>' : '';
-      return '<div class="item clic" data-act="editarCompra" data-id="' + c.id + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
+      return '<div class="item clic' + (c.cor ? ' cor-' + c.cor : '') + '" data-act="editarCompra" data-id="' + c.id + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
         (badge || resto ? '<div class="sub">' + badge + resto + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
     }
     function grupo(tit, arr) {
@@ -118,7 +118,7 @@
   function linhaGasto(l) {
     const c = l.c;
     const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
-    return '<div class="item sem-data"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + (badge ? '<div class="sub">' + badge + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
+    return '<div class="item sem-data' + (c.cor ? ' cor-' + c.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + (badge ? '<div class="sub">' + badge + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
   }
   // Gastos anotados numa fatura (para a tela suspensa)
   function gastosFatura(S, cart, k) {
@@ -324,6 +324,7 @@
     });
   };
 
+  const CORES = [['', 'Sem cor'], ['vermelho', 'Vermelho'], ['laranja', 'Laranja'], ['amarelo', 'Amarelo'], ['verde', 'Verde'], ['azul', 'Azul'], ['roxo', 'Roxo'], ['rosa', 'Rosa'], ['cinza', 'Cinza']];
   App.acts.editarCompra = function (el) {
     const S = App.S, k = App.cur;
     const c = S.compras.find(function (x) { return x.id === el.dataset.id; });
@@ -334,7 +335,10 @@
     let corpo = App.campo('Descrição', 'desc', c.desc) +
       '<div class="form-linha">' + App.campoValor(c.fixo ? 'Valor por mês' : 'Valor da parcela', 'valor', c.valor, 'autofocus') +
       '<label class="campo"><span>Categoria</span><select name="cat">' + catOpts + '</select></label></div>' +
-      '<label class="campo"><span>Cartão</span><select name="cartaoId">' + cartOpts + '</select></label>';
+      '<label class="campo"><span>Cartão</span><select name="cartaoId">' + cartOpts + '</select></label>' +
+      '<div class="campo"><span>Cor</span><div class="cores">' + CORES.map(function (x) {
+        return '<label class="cor-op' + (x[0] ? ' cor-' + x[0] : ' sem-cor') + '" title="' + x[1] + '"><input type="radio" name="cor" value="' + x[0] + '"' + ((c.cor || '') === x[0] ? ' checked' : '') + '><i></i></label>';
+      }).join('') + '</div></div>';
     if (!c.fixo) corpo += App.campo('Parcela neste mês / total', 'parc', n + '/' + (c.pTotal || 1)) +
       '<p class="nota">Começou em ' + FC.nomeMes(c.inicio) + '. Total da compra: ' + App.fmt((c.pTotal || 1) * c.valor) + '.</p>';
     else corpo += '<p class="nota">Fixa desde ' + FC.nomeMes(c.inicio) + '.</p>';
@@ -364,11 +368,13 @@
         if (c.fixo && v !== c.valor && c.inicio < k) {
           // valor novo só daqui pra frente: fecha a antiga e abre uma nova
           const nova = Object.assign({}, c, { id: FC.uid(), inicio: k, valor: v, desc: desc, cat: d.cat, cartaoId: d.cartaoId, pular: {} });
+          if (d.cor) nova.cor = d.cor; else delete nova.cor;
           c.fim = FC.addMes(k, -1);
           S2.compras.push(nova);
           return;
         }
         c.desc = desc; c.cat = d.cat; c.valor = v; c.cartaoId = d.cartaoId;
+        if (d.cor) c.cor = d.cor; else delete c.cor;
         if (p && c.soMes) { c.pIni = p.ini; c.pTotal = p.total; }
         else if (p) {
           c.pTotal = p.total;
