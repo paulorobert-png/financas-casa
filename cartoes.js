@@ -43,7 +43,7 @@
       const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
       const resto = !c.fixo && c.pTotal > 1 && l.n < c.pTotal ? '<span>falta ' + App.fmt((c.pTotal - l.n) * c.valor) + '</span>' : '';
       return '<div class="item clic" data-act="editarCompra" data-id="' + c.id + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
-        '<div class="sub"><span class="tag">' + App.esc(c.cat || 'OUTROS') + '</span>' + badge + resto + '</div></div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
+        (badge || resto ? '<div class="sub">' + badge + resto + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
     }
     function grupo(tit, arr) {
       if (!arr.length) return '';
@@ -118,7 +118,7 @@
   function linhaGasto(l) {
     const c = l.c;
     const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
-    return '<div class="item sem-data"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div><div class="sub"><span class="tag">' + App.esc(c.cat || 'OUTROS') + '</span>' + badge + '</div></div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
+    return '<div class="item sem-data"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + (badge ? '<div class="sub">' + badge + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
   }
   // Gastos anotados numa fatura (para a tela suspensa)
   function gastosFatura(S, cart, k) {
