@@ -409,10 +409,11 @@
     const abertas = m.contas.filter(function (c) { return !c.pago; }).sort(ord);
     const pagas = m.contas.filter(function (c) { return c.pago; }).sort(ord);
     const totAb = abertas.reduce(function (s, c) { return s + FC.valorConta(S, k, c); }, 0);
-    const ents = m.entradas.map(function (e) {
-      return '<div class="item sem-data clic" data-act="editarEntrada" data-id="' + e.id + '"><div style="min-width:0"><div class="nome">' + App.esc(FC.nomeEntrada(S, e)) + '</div>' +
-        '<div class="sub">' + (e.modeloId ? '<span class="tag">todo mês</span>' : '<span class="tag or">só este mês</span>') + (e.formula ? '<span class="formula mono">' + App.esc(e.formula) + '</span>' : '') + '</div></div>' +
-        '<div class="valor pos">' + App.fmt(e.valor) + '</div><span></span></div>';
+    const ents = m.entradas.slice().sort(function (a, b) { return (a.recebido ? 1 : 0) - (b.recebido ? 1 : 0); }).map(function (e) {
+      return '<div class="item sem-data clic' + (e.recebido ? ' recebido' : '') + '" data-act="abrirEntrada" data-id="' + e.id + '"><div style="min-width:0"><div class="nome">' + App.esc(FC.nomeEntrada(S, e)) + '</div>' +
+        '<div class="sub">' + (e.modeloId ? '<span class="tag">todo mês</span>' : '<span class="tag or">só este mês</span>') + (e.recebido ? '<span class="tag ok">recebido' + (e.recebidoEm ? ' ' + App.dataBR(e.recebidoEm) : '') + '</span>' : '') + (e.formula ? '<span class="formula mono">' + App.esc(e.formula) + '</span>' : '') + '</div></div>' +
+        '<div class="valor pos">' + App.fmt(e.valor) + '</div>' +
+        '<button type="button" class="btn-pagar' + (e.recebido ? ' feito' : '') + '" data-act="receber" data-id="' + e.id + '" title="' + (e.recebido ? 'Desfazer recebimento' : 'Marcar como recebido') + '">✓</button></div>';
     }).join('') || '<div class="vazio">Nenhuma entrada neste mês</div>';
 
     const aviso = m.parcial ? '<div class="lembrete" style="margin-bottom:12px">📌 Neste mês a planilha só tem os cartões de crédito (as outras contas e as entradas não foram anotadas).</div>' : '';
@@ -420,7 +421,7 @@
       '<div class="card anel-box">' + App.anelHTML(t.qtdPagas, t.qtd, 'contas pagas') + '</div>' +
       App.kpisHTML(t) + proximoHTML(S, k, m, abertas, t) + '</div>' +
       '<div class="mes-3">' +
-      '<div class="col-esq"><div class="card"><h3>Entradas <span class="cont">' + m.entradas.length + '</span><span class="dir"><b class="pos mono">' + App.fmt(t.entradas) + '</b><button class="btn pri peq" data-act="novaEntrada">+ Entrada</button></span></h3>' +
+      '<div class="col-esq"><div class="card"><h3>Entradas <span class="cont">' + m.entradas.filter(function (e) { return e.recebido; }).length + '/' + m.entradas.length + '</span><span class="dir"><b class="pos mono">' + App.fmt(t.entradas) + '</b><button class="btn pri peq" data-act="novaEntrada">+ Entrada</button></span></h3>' +
       '<div class="lista">' + ents + '</div></div>' +
       '<div class="card"><h3>Resumo do mês</h3><table class="tab"><tbody>' +
       '<tr><td>Cartões de crédito</td><td class="num">' + App.fmt(t.cartoes) + '</td></tr>' +
@@ -633,6 +634,35 @@
       }]
     });
   };
+  App.definirRecebido = function (e, sim) { e.recebido = !!sim; e.recebidoEm = sim ? App.hojeISO() : null; if (!sim) { delete e.recebido; delete e.recebidoEm; } };
+  App.acts.receber = function (el, ev) {
+    if (ev) ev.stopPropagation();
+    const e = App.mes().entradas.find(function (x) { return x.id === el.dataset.id; });
+    if (!e) return;
+    const nome = FC.nomeEntrada(App.S, e), sim = !e.recebido;
+    App.mudar(function () { App.definirRecebido(e, sim); });
+    if (sim) App.toast(nome + ' recebido', { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirRecebido(e, false); }); } });
+  };
+  App.acts.abrirEntrada = function (el) {
+    const S = App.S, e = App.mes().entradas.find(function (x) { return x.id === el.dataset.id; });
+    if (!e) return;
+    const nome = FC.nomeEntrada(S, e);
+    const corpo = '<div class="conf-conta' + (e.recebido ? ' recebida' : '') + '"><div><div class="conf-valor pos">' + App.fmt(e.valor) + '</div><div class="sub">' +
+      (e.recebido ? '<span class="tag ok">recebido' + (e.recebidoEm ? ' em ' + App.dataBR(e.recebidoEm) : '') + '</span>' : '<span class="tag">não recebido</span>') +
+      (e.formula ? '<span class="formula mono">' + App.esc(e.formula) + '</span>' : '') + '</div></div></div>' +
+      (App.leitura ? '' : '<p class="conf-pergunta">' + (e.recebido ? 'Desfazer o recebimento?' : 'Esse valor já entrou na conta?') + '</p>');
+    if (App.leitura) { App.modal({ titulo: nome, folha: true, corpo: corpo, botoes: [{ txt: 'Fechar', cls: 'pri grande', principal: true }] }); return; }
+    const editar = { txt: '✎ Editar', cls: 'peq', esq: true, acao: function () { setTimeout(function () { App.acts.editarEntrada(el); }, 30); } };
+    App.modal({
+      titulo: nome, folha: true, corpo: corpo,
+      botoes: e.recebido
+        ? [editar, { txt: 'Não', cls: 'grande' }, { txt: 'Sim, desfazer', cls: 'perigo grande', principal: true, acao: function () { App.mudar(function () { App.definirRecebido(e, false); }); } }]
+        : [editar, { txt: 'Não', cls: 'grande' }, { txt: '✓ Sim, recebi', cls: 'ok grande', principal: true, acao: function () {
+            App.mudar(function () { App.definirRecebido(e, true); });
+            App.toast(nome + ' recebido', { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirRecebido(e, false); }); } });
+          } }]
+    });
+  };
   App.acts.editarEntrada = function (el) {
     const S = App.S, k = App.cur, m = App.mes();
     const e = m.entradas.find(function (x) { return x.id === el.dataset.id; });
@@ -717,7 +747,7 @@
 
   // ---------- eventos globais ----------
   // ações permitidas no modo visualização (o resto é bloqueado)
-  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'selCartao', 'histFaturas', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
+  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
   document.addEventListener('click', function (ev) {
     const el = ev.target.closest('[data-act]');
     if (!el || el.closest('#modal')) return;

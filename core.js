@@ -512,6 +512,7 @@
       Object.keys(eb).forEach(function (id) {
         const x = eb[id], y = ea[id];
         if (!y) { if (!x.modeloId || !modNovo[x.modeloId]) add('novo', 'Entrada no mês: ' + nomeEntrada(B, x) + ' ' + brl(x.valor), k); return; }
+        if (!!y.recebido !== !!x.recebido) add(x.recebido ? 'pago' : 'alterado', (x.recebido ? 'Recebeu ' : 'Desmarcou recebimento: ') + nomeEntrada(B, x) + ' ' + brl(x.valor), k);
         if (r2(y.valor) !== r2(x.valor) && !(x.modeloId && modValorMudou[x.modeloId] && jaValor[x.modeloId])) {
           add('alterado', 'Entrada ' + nomeEntrada(B, x) + ': ' + brl(y.valor) + ' → ' + brl(x.valor), k);
           if (x.modeloId) jaValor[x.modeloId] = 1;

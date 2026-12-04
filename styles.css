@@ -674,3 +674,8 @@ body.leitura .live i { background: #5b9bff; }
 .cor-op.sem-cor i { background: repeating-linear-gradient(45deg, #fff 0 5px, #e3e7ee 5px 10px); }
 .cor-op input:checked + i { box-shadow: 0 0 0 3px var(--hd), 0 0 10px rgba(0,0,0,.2); transform: scale(1.08); }
 @media (max-width: 720px) { .cor-op i { width: 40px; height: 40px; } }
+
+/* entrada recebida: verde, como na planilha */
+.item.recebido { background: #e3f6ea; border-color: #7fd3a3; box-shadow: inset 4px 0 0 var(--ok); }
+.item.recebido .nome { color: #0b5f36; }
+.conf-conta.recebida { background: #e3f6ea; border-color: #7fd3a3; }
