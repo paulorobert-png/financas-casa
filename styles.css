@@ -696,3 +696,9 @@ body.leitura .live i { background: #5b9bff; }
 .ocr-status { font-size: 13px; font-weight: 700; color: var(--mut); }
 .ocr-status.ok { color: var(--ok); } .ocr-status.aviso { color: var(--warn); }
 #lcVals:empty { display: none; }
+
+/* compras da categoria abrindo na frente do Dash em tela cheia */
+body.com-zoom .modal-fundo { z-index: 95; }
+.zoom-lado tbody tr.clic { cursor: pointer; }
+.zoom-lado tbody tr.clic:hover td { background: var(--or2); }
+.cat-lista { max-height: 62vh; overflow: auto; padding-right: 2px; }

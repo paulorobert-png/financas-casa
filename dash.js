@@ -22,6 +22,40 @@
     return { ano: ano, mes: mes, doAno: doAno, ks: ks, anos: lst };
   }
   function soma(obj, k, v) { obj[k] = (obj[k] || 0) + (Number(v) || 0); }
+  // Lista de compras de uma categoria no período (todos os cartões ou só o do card)
+  function comprasDaCategoria(t, cat) {
+    const S = App.S, p = periodo(), cartId = t.id === 'cat-geral' ? null : t.id.slice(4);
+    const out = [];
+    p.ks.forEach(function (k) {
+      S.meses[k].contas.forEach(function (ct) {
+        if (ct.tipo !== 'cartao' || (cartId && ct.refId !== cartId)) return;
+        const cart = FC.acharCartao(S, ct.refId), nomeCart = cart ? cart.nome : '';
+        FC.lancamentos(S, ct.refId, k).forEach(function (l) {
+          if ((l.c.cat || 'OUTROS') !== cat) return;
+          out.push({ k: k, desc: l.c.desc, valor: Number(l.c.valor) || 0, cartao: nomeCart, parc: l.c.fixo ? 'fixa' : (l.c.pTotal > 1 ? l.n + '/' + l.c.pTotal : ''), cor: l.c.cor });
+        });
+        if (cat === 'SEM DETALHE' && ct.ajuste) out.push({ k: k, desc: 'Fatura ' + nomeCart + ' (sem detalhe)', valor: Number(ct.ajuste), cartao: nomeCart, parc: '' });
+      });
+    });
+    return out.sort(function (a, b) { return a.k < b.k ? 1 : a.k > b.k ? -1 : b.valor - a.valor; });
+  }
+  function abrirCategoria(t, cat) {
+    const lst = comprasDaCategoria(t, cat), geral = t.id === 'cat-geral';
+    const tot = lst.reduce(function (s, x) { return s + x.valor; }, 0);
+    let mes = '', h = '';
+    lst.forEach(function (x) {
+      if (x.k !== mes) { mes = x.k; const sub = lst.filter(function (y) { return y.k === mes; }).reduce(function (s, y) { return s + y.valor; }, 0); h += '<div class="secao-tit">' + FC.nomeMes(mes) + '<span class="dir">' + App.fmt(sub) + '</span></div>'; }
+      h += '<div class="item sem-data' + (x.cor ? ' cor-' + x.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(x.desc) + '</div>' +
+        ((geral || x.parc) ? '<div class="sub">' + (geral ? '<span class="tag blue">💳 ' + App.esc(x.cartao) + '</span>' : '') + (x.parc ? '<span class="tag or">' + App.esc(x.parc) + '</span>' : '') + '</div>' : '') +
+        '</div><div class="valor">' + App.fmt(x.valor) + '</div><span></span></div>';
+    });
+    App.modal({
+      titulo: cat + ' · ' + t.tit + ' · ' + App.fmt(tot), largo: true,
+      corpo: '<p class="nota">' + lst.length + ' compras · ' + App.esc(rotuloPeriodo) + '</p><div class="lista cat-lista">' + (h || '<div class="vazio">Nenhuma compra</div>') + '</div>',
+      botoes: [{ txt: 'Fechar', cls: 'pri', principal: true }]
+    });
+  }
+  App.abrirCategoriaDash = function (id, cat) { const t = tiles.find(function (x) { return x.id === id; }); if (t) abrirCategoria(t, cat); };
   function catsCartao(S, k, ct, alvo) {
     FC.lancamentos(S, ct.refId, k).forEach(function (l) { soma(alvo, l.c.cat || 'OUTROS', l.c.valor); });
     if (ct.ajuste) soma(alvo, 'SEM DETALHE', ct.ajuste);
@@ -202,8 +236,14 @@
       const cfg = configGrafico(t);
       if (!cfg) { cv.parentNode.innerHTML = '<div class="vazio">Sem dados neste período</div>'; return; }
       if (cfg.options.plugins && cfg.options.plugins.legend && cfg.type === 'doughnut') cfg.options.plugins.legend.position = window.innerWidth > 720 ? 'right' : 'bottom';
+      // cartões por categoria: tocar na fatia ou na linha mostra cada compra daquela categoria
+      if (t.grupo === 'cat') cfg.options.onClick = function (e, els) { if (els && els.length) abrirCategoria(t, cfg.data.labels[els[0].index]); };
       zoom.chart = new window.Chart(cv, cfg);
       document.getElementById('zoomLado').innerHTML = tabelaDe(cfg);
+      if (t.grupo === 'cat') document.querySelectorAll('#zoomLado tbody tr').forEach(function (tr, i) {
+        tr.classList.add('clic');
+        tr.onclick = function () { abrirCategoria(t, cfg.data.labels[i]); };
+      });
     }, 560);
   };
   const MEIO_GIRO = 330;
