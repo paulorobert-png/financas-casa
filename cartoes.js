@@ -65,7 +65,7 @@
       '<button type="button" class="chip add" data-act="novaCat">+ categoria</button>';
 
     const fatura = ct
-      ? '<div class="cartao-visual"><div class="topo-cc"><span class="chipcc"></span><span class="nome-cc">' + App.esc(cart.nome) + ' · ' + App.esc(FC.nomeMesCurto(k)) + '</span>' +
+      ? '<div class="cartao-visual"><div class="topo-cc"><span class="chipcc"></span><span class="nome-cc">' + App.esc(cart.nome) + ' · gastos ' + App.esc(FC.nomeMesCurto(k)) + '</span>' +
         '<button class="btn peq" data-act="editarCartao" data-id="' + cart.id + '">Editar</button></div>' +
         '<div class="fatura-total">' + App.fmt(total) + '</div>' +
         '<div class="rod-cc">' + (ct.pago ? '<span class="tag ok">paga ' + App.dataBR(ct.pagoEm) + '</span>' : '<span class="tag">vence ' + App.dataBR(ct.venc) + '</span>') +
@@ -74,11 +74,19 @@
         (ct.ajuste ? '' : '<div class="linha-btns" style="margin-top:10px"><button class="btn peq" data-act="editarAjuste" data-id="' + ct.id + '">+ Valor total sem detalhar</button></div>')
       : '<div class="vazio">A fatura deste cartão não está em ' + FC.nomeMes(k) + '. <button class="btn peq" data-act="incluirFatura" data-id="' + cart.id + '">Incluir neste mês</button></div>';
 
-    return '<div class="cartao-tabs">' + abas + '</div>' +
+    // atalhos: fatura em que estou gastando (mês de hoje) × fatura que vence agora
+    const kg = App.mesGasto(), kp = App.mesPagando();
+    const ctP = S.meses[kp] ? contaCartao(S.meses[kp], cart.id) : null;
+    const ciclo = '<div class="seg ciclo-cartao">' +
+      '<button type="button" class="' + (k === kg ? 'ativo' : '') + '" data-act="irMes" data-k="' + kg + '">🛒 Gastando · ' + FC.nomeMesCurto(kg) + '</button>' +
+      (kp !== kg ? '<button type="button" class="' + (k === kp ? 'ativo' : '') + '" data-act="irMes" data-k="' + kp + '">💸 Pagando · ' + FC.nomeMesCurto(kp) +
+        (ctP ? (ctP.pago ? ' · paga ✓' : ' · vence ' + App.dataBR(ctP.venc)) : '') + '</button>' : '') + '</div>';
+
+    return ciclo + '<div class="cartao-tabs">' + abas + '</div>' +
       '<div class="mes-layout" style="margin-top:12px">' +
       '<div class="col-esq">' +
       '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + cart.id + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
-      '<div class="card"><h3>Novo lançamento</h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
+      '<div class="card"><h3>Novo lançamento · ' + FC.nomeMesCurto(k) + '</h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
       '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
       '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
       '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label></div>' +
@@ -111,7 +119,7 @@
         '<td class="num">' + (nl ? nl + ' lanç.' : (ct.ajuste ? 'planilha' : '-')) + '</td><td>' + st + '</td></tr>';
     }).join('');
     return '<p class="nota">' + n + ' faturas · total <b class="mono">' + App.fmt(tot) + '</b></p>' +
-      '<div class="tabela-wrap" style="max-height:60vh;overflow:auto"><table class="tab"><thead><tr><th>Mês</th><th>Venc.</th><th class="num">Fatura</th><th class="num">Detalhe</th><th>Status</th></tr></thead><tbody>' +
+      '<div class="tabela-wrap" style="max-height:60vh;overflow:auto"><table class="tab"><thead><tr><th>Gastos</th><th>Venc.</th><th class="num">Fatura</th><th class="num">Detalhe</th><th>Status</th></tr></thead><tbody>' +
       (linhas || '<tr><td colspan="5" class="mut">Sem faturas</td></tr>') + '</tbody>' +
       (n ? '<tfoot><tr class="total"><td colspan="2">Média por fatura</td><td class="num">' + App.fmt(tot / n) + '</td><td class="num">pago</td><td class="num">' + App.fmt(totPago) + '</td></tr></tfoot>' : '') + '</table></div>';
   }

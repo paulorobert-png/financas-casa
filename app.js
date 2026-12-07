@@ -18,6 +18,18 @@
   App.dataBR = function (iso) { if (!iso) return ''; const p = iso.split('-'); return p[2] + '/' + p[1]; };
   App.classeSinal = function (v) { return v < 0 ? 'neg' : v > 0 ? 'pos' : ''; };
   App.mes = function () { return FC.garantirMes(App.S, App.cur); };
+  // Cartões: o mês de gasto é o mês de hoje (o fechamento de cada fatura não é conhecido).
+  // A fatura que vence agora é a dos gastos de vencOffset meses atrás (contas do mês M vencem em M+1).
+  App.mesGasto = function () { return FC.hojeKey(); };
+  App.mesPagando = function () { return FC.addMes(FC.hojeKey(), -((App.S && App.S.vencOffset) || 0)); };
+  // Troca de aba com um mês para cada lado: Cartões abre no mês de gasto (ou em k, ex.: "Ver fatura");
+  // ao sair de Cartões, as outras abas voltam ao mês em que estavam.
+  App.trocarAba = function (para, k) {
+    const de = App.tab;
+    if (de === 'cartoes' && para !== 'cartoes') { App.ui.curCartao = App.cur; if (App.ui.curMes) App.cur = App.ui.curMes; }
+    else if (de !== 'cartoes' && para === 'cartoes') { App.ui.curMes = App.cur; App.cur = k || App.mesGasto(); }
+    App.tab = para; App.render(); window.scrollTo(0, 0);
+  };
 
   // ---------- persistência ----------
   const CHAVE_MODO = 'financasCasa.modo';
@@ -36,6 +48,7 @@
     try { App.ui = JSON.parse(localStorage.getItem(CHAVE_UI) || '{}') || {}; } catch (e) { App.ui = {}; }
     if (App.ui.cur) App.cur = App.ui.cur;
     if (App.ui.tab) App.tab = App.ui.tab;
+    if (App.tab === 'cartoes') App.cur = App.mesGasto(); // reabriu em Cartões: volta ao mês de gasto
   };
   App.salvarUI = function () {
     App.ui.cur = App.cur; App.ui.tab = App.tab;
@@ -211,7 +224,9 @@
   App.render = function () {
     document.querySelectorAll('#abas button').forEach(function (b) { b.classList.toggle('ativo', b.dataset.tab === App.tab || (b.dataset.act === 'mais' && MAIS.indexOf(App.tab) >= 0)); });
     document.body.dataset.tab = App.tab;
-    App.$('#mesTitulo').textContent = FC.nomeMes(App.cur);
+    if (App.tab === 'cartoes') App.$('#mesTitulo').innerHTML = '<span class="lg">💳 Gastos de ' + FC.nomeMes(App.cur) + '</span><span class="sm">💳 Gastos ' + FC.nomeMesCurto(App.cur) + '</span>';
+    else App.$('#mesTitulo').textContent = FC.nomeMes(App.cur);
+    App.$('#mesNav').classList.toggle('gasto', App.tab === 'cartoes');
     App.$('#mesPicker').value = App.cur;
     App.$('#mesNav').style.visibility = (App.tab === 'dash' || App.tab === 'ajustes' || App.tab === 'historico') ? 'hidden' : '';
     const main = App.$('#app');
@@ -351,7 +366,7 @@
     let tags = '';
     if (ct.tipo === 'cartao') {
       const n = FC.lancamentos(S, ct.refId, k).length;
-      tags += '<span class="tag blue">💳 cartão' + (n ? ' · ' + n + ' lanç.' : '') + '</span>';
+      tags += '<span class="tag blue">💳 gastos ' + FC.nomeMesCurto(k) + (n ? ' · ' + n : '') + '</span>';
     } else if (ct.tipo === 'fin') tags += '<span class="tag or">financiamento</span>';
     else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
     if (st) tags += '<span class="tag prazo">' + App.textoPrazo(App.diasAte(ct.venc)) + '</span>';
@@ -438,7 +453,7 @@
   };
 
   // ---------- ações: navegação ----------
-  App.acts.tab = function (el) { App.tab = el.dataset.tab; App.render(); window.scrollTo(0, 0); };
+  App.acts.tab = function (el) { App.trocarAba(el.dataset.tab); };
   // celular: 5 abas embaixo; Aluguel, Histórico e Ajustes ficam em "Mais"
   const MAIS = ['aluguel', 'historico', 'ajustes'];
   App.acts.mais = function () {
@@ -448,7 +463,7 @@
       corpo: '<div class="menu-mais">' + itens.map(function (x) {
         return '<button type="button" class="menu-item" data-ir="' + x[0] + '"><svg><use href="#' + x[1] + '"/></svg><span><b>' + x[2] + '</b><small>' + x[3] + '</small></span><i>›</i></button>';
       }).join('') + '</div>',
-      aoAbrir: function (f) { f.querySelectorAll('[data-ir]').forEach(function (b) { b.onclick = function (ev) { ev.preventDefault(); App.fecharModal(); App.tab = b.dataset.ir; App.render(); window.scrollTo(0, 0); }; }); },
+      aoAbrir: function (f) { f.querySelectorAll('[data-ir]').forEach(function (b) { b.onclick = function (ev) { ev.preventDefault(); App.fecharModal(); App.trocarAba(b.dataset.ir); }; }); },
       botoes: [{ txt: 'Fechar', principal: true }]
     });
   };
@@ -469,7 +484,7 @@
             setTimeout(function () {
               if (b.dataset.op === 'conta') App.acts.novaConta();
               else if (b.dataset.op === 'entrada') App.acts.novaEntrada();
-              else { App.tab = 'cartoes'; App.render(); App.acts.novoLancamento(); }
+              else { App.trocarAba('cartoes'); App.acts.novoLancamento(); }
             }, 30);
           };
         });
@@ -548,7 +563,7 @@
     const editar = { txt: ct.tipo === 'cartao' ? '💳 Ver fatura' : '✎ Editar', cls: 'peq', esq: true, acao: function () { setTimeout(function () { App.acts.editarConta(el); }, 30); } };
     if (App.leitura) {
       App.modal({ titulo: nome, folha: true, corpo: corpo.replace(/<p class="conf-pergunta">[\s\S]*?<\/p>/, ''),
-        botoes: (ct.tipo === 'cartao' ? [{ txt: '💳 Ver fatura', cls: 'grande', acao: function () { App.ui.cartao = ct.refId; App.tab = 'cartoes'; setTimeout(function () { App.render(); window.scrollTo(0, 0); }, 0); } }] : []).concat([{ txt: 'Fechar', cls: 'pri grande', principal: true }]) });
+        botoes: (ct.tipo === 'cartao' ? [{ txt: '💳 Ver fatura', cls: 'grande', acao: function () { App.ui.cartao = ct.refId; const kc = App.cur; setTimeout(function () { App.trocarAba('cartoes', kc); }, 0); } }] : []).concat([{ txt: 'Fechar', cls: 'pri grande', principal: true }]) });
       return;
     }
     App.modal({
@@ -565,7 +580,7 @@
     const S = App.S, k = App.cur, m = App.mes();
     const ct = m.contas.find(function (c) { return c.id === el.dataset.id; });
     if (!ct) return;
-    if (ct.tipo === 'cartao') { App.ui.cartao = ct.refId; App.tab = 'cartoes'; App.render(); window.scrollTo(0, 0); return; }
+    if (ct.tipo === 'cartao') { App.ui.cartao = ct.refId; App.trocarAba('cartoes', k); return; }
     const mod = ct.modeloId ? FC.acharModeloConta(S, ct.modeloId) : null;
     const fin = ct.tipo === 'fin' ? FC.acharFin(S, ct.refId) : null;
     const rec = !!mod;
