@@ -1,6 +1,6 @@
 /* Service worker: deixa o app abrir sem internet (os dados já ficam no aparelho). */
-const CACHE = 'financas-casa-v14';
-const ARQUIVOS = ['./', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js', 'historico.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
+const CACHE = 'financas-casa-v15';
+const ARQUIVOS = ['./', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js', 'historico.js', 'ocr.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js'];
 
 self.addEventListener('install', function (e) {

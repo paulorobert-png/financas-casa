@@ -688,3 +688,11 @@ body.leitura .live i { background: #5b9bff; }
   .mes-titulo .lg { display: none; } .mes-titulo .sm { display: inline; }
   .seg.ciclo-cartao button { padding: 8px 6px; font-size: 12.5px; white-space: normal; }
 }
+
+/* gasto por foto ou print */
+.foto-linha { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
+.foto-btn { min-height: 44px; border-style: dashed; border-color: var(--or); color: #9a5600; background: var(--or2); }
+.foto-prev { grid-row: span 2; width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line2); order: 3; }
+.ocr-status { font-size: 13px; font-weight: 700; color: var(--mut); }
+.ocr-status.ok { color: var(--ok); } .ocr-status.aviso { color: var(--warn); }
+#lcVals:empty { display: none; }

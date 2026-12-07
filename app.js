@@ -476,7 +476,8 @@
       corpo: '<div class="menu-mais">' +
         '<button type="button" class="menu-item" data-op="conta"><svg><use href="#i-mes"/></svg><span><b>Conta a pagar</b><small>Fixa, só deste mês ou parcelada</small></span><i>›</i></button>' +
         '<button type="button" class="menu-item" data-op="entrada"><svg><use href="#i-dash"/></svg><span><b>Entrada</b><small>Salário, reembolso, outros</small></span><i>›</i></button>' +
-        '<button type="button" class="menu-item" data-op="cartao"><svg><use href="#i-cartao"/></svg><span><b>Gasto no cartão</b><small>Mercado, comida, farmácia...</small></span><i>›</i></button></div>',
+        '<button type="button" class="menu-item" data-op="cartao"><svg><use href="#i-cartao"/></svg><span><b>Gasto no cartão</b><small>Mercado, comida, farmácia...</small></span><i>›</i></button>' +
+        '<button type="button" class="menu-item" data-op="foto"><svg><use href="#i-cartao"/></svg><span><b>Gasto por foto ou print</b><small>Lê o valor e o lugar da imagem</small></span><i>›</i></button></div>',
       aoAbrir: function (f) {
         f.querySelectorAll('[data-op]').forEach(function (b) {
           b.onclick = function (ev) {
@@ -484,6 +485,7 @@
             setTimeout(function () {
               if (b.dataset.op === 'conta') App.acts.novaConta();
               else if (b.dataset.op === 'entrada') App.acts.novaEntrada();
+              else if (b.dataset.op === 'foto') { App.trocarAba('cartoes'); App.acts.gastoFoto(); }
               else { App.trocarAba('cartoes'); App.acts.novoLancamento(); }
             }, 30);
           };

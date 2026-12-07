@@ -101,6 +101,103 @@
     return v == null || i !== toks.length || !isFinite(v) ? null : r2(v);
   }
 
+  // ---------- leitura de foto/print (texto vindo do OCR) ----------
+  const CAT_REGRAS = [
+    ['SEGURO', /segur|lovi|loovi|porto seguro/], ['FARMÁCIA', /farm[aá]c|drog|raia|pague menos|panvel/],
+    ['COMBUSTÍVEL', /gasolin|posto|etanol|combust|shell|ipiranga|petrobras|\bbr mania/],
+    ['MERCADO', /mercado(?!\s*(livre|car|pago))|supermerc|atacad|assa[ií]|carrefour|hortifr|sacol[aã]o|padaria|p[aã]o de a[cç]ucar|\bextra\b|\bdia\b/],
+    ['COMIDA', /comida|ifood|lanche|pizza|burg|a[cç]a[ií]|restaur|almo[cç]|jantar|caf[eé]|sorvete|mc ?donald|\bbk\b|habib|pastel|doceria|bolo|outback|subway/],
+    ['TRANSPORTE', /uber|\b99\b|ped[aá]gio|estaciona|metr[oô]|[oô]nibus|bilhete|sem parar|conectcar|veloe/],
+    ['ASSINATURAS', /vivo|netflix|spotify|prime video|\btim\b|claro|youtube|disney|hbo|\bmax\b|apple\.com|google|icloud|deezer|globoplay/],
+    ['SAÚDE', /psic|pisic|psiq|pisiq|exame|m[eé]dic|dentist|laborat|consulta|hospital|cl[ií]nic|vacina|terapia/],
+    ['EDUCAÇÃO', /curso|ingl[eê]s|escola|livrar|faculd|udemy|alura/],
+    ['CARRO', /auto ?el[eé]tric|mercado car|mec[aâ]nic|pneu|oficina|lava ?r[aá]pido|ipva|licenciamento|detran/],
+    ['CINEMA', /cinema|cinemark|kinoplex|ingresso/],
+    ['LAZER', /pousada|cinema|viagem|ps5|steam|playstation|xbox|show|parque|hotel|booking|airbnb/],
+    ['UNHA', /\bunha|manicure|esmalt/], ['BELEZA', /cabelo|sal[aã]o|barbe|maquiag|perfum|botic[aá]rio|natura|sephora/],
+    ['ROUPAS', /roupa|sapato|t[eê]nis|renner|riachuelo|c&a|zara|centauro|netshoes/],
+    ['CASA', /leroy|telhanorte|tok ?stok|camicado|m[oó]veis|colch|casas bahia|magazine|magalu/],
+    ['PETS', /\bpet|petz|cobasi|ra[cç][aã]o|veterin/],
+    ['COMPRAS ONLINE', /shopee|amazon|mercado ?livre|aliexpress|shein|temu/]
+  ];
+  const PARA_ACENTO = function (s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); };
+  const PALAVRAS_FORA = /^(COMPRA|COMPRAS|APROVADA|APROVADO|CARTAO|CARTÃO|CARTOES|CARTÕES|CREDITO|CRÉDITO|DEBITO|DÉBITO|VALOR|TOTAL|FINAL|FATURA|PAGAMENTO|PIX|DATA|HORA|HOJE|ONTEM|BANCO|BRADESCO|NUBANK|ITAU|ITAÚ|SANTANDER|CAIXA|INTER|NU|BRL|REAL|REAIS|SALDO|LIMITE|DISPONIVEL|DISPONÍVEL|PARCELA|PARCELAS|VISA|MASTERCARD|ELO|AMEX|DE|DA|DO|EM|NO|NA|COM|PARA|SUA|SEU|OK|CVV|APP|NOTIFICACAO|NOTIFICAÇÃO|AGORA|COMPROVANTE|TRANSACAO|TRANSAÇÃO|ESTABELECIMENTO|LOCAL|LOJA|DESTINO|ORIGEM)$/;
+  function limparDesc(s) {
+    let d = String(s || '').replace(/\s+/g, ' ').trim();
+    d = d.split(/\s(?:no valor|de r\$|r\$|rs\s?\d|às|as \d|em \d{1,2}\/|com o cart|com cart|cart[aã]o|final \d|foi|aprovad|para o|para a|\d{1,2}\/\d{1,2}|\d{1,2}:\d{2})/i)[0];
+    d = d.replace(/[.,;:!\-–*]+$/, '').replace(/^[.,;:!\-–*\s]+/, '').trim();
+    if (d.length < 2 || !/[A-Za-zÀ-ú]{2}/.test(d)) return null;
+    d = d.toUpperCase();
+    // só palavras de banco/notificação ("CRÉDITO", "CARTAO") não é nome de lugar
+    if (d.split(' ').every(function (w) { return PALAVRAS_FORA.test(w.replace(/[^A-ZÀ-Ú0-9]/g, '')); })) return null;
+    return d.slice(0, 40);
+  }
+  function sugerirCategoria(texto, categorias) {
+    const t = PARA_ACENTO(texto);
+    for (const r of CAT_REGRAS) {
+      if (!r[1].test(t)) continue;
+      const c = (categorias || []).find(function (x) { return PARA_ACENTO(x) === PARA_ACENTO(r[0]); });
+      if (c) return c;
+    }
+    return null;
+  }
+  // Recebe o texto lido da imagem e devolve { valor, valores[], desc, cartaoId, cat }
+  function lerGasto(texto, cartoes, categorias) {
+    const linhas = String(texto || '').replace(/\r/g, '').split('\n').map(function (s) { return s.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    const achados = [];
+    const reV = /(R\s?\$|RS|R5|BRL)?\s*(\d{1,3}(?:[.\s]\d{3})+,\d{2}|\d+,\d{2}|\d+\.\d{2}(?!\d))/gi;
+    linhas.forEach(function (l, i) {
+      let m; reV.lastIndex = 0;
+      while ((m = reV.exec(l))) {
+        let num = m[2]; const temRS = !!m[1];
+        if (/^\d+\.\d{2}$/.test(num)) { if (!temRS) continue; num = num.replace('.', ','); }
+        const v = parseValor(num.replace(/\s/g, '.'));
+        if (v == null || v <= 0) continue;
+        let sc = temRS ? 3 : 0;
+        const ctx = l + ' ' + (linhas[i - 1] || '');
+        if (/total|valor|compra|pagamento|aprovad|d[eé]bito|pix|pago/i.test(ctx)) sc += 2;
+        if (/saldo|limite|dispon|anterior|juros|tarifa|cashback|m[ií]nimo/i.test(l)) sc -= 4;
+        achados.push({ v: v, sc: sc, i: i });
+      }
+    });
+    const porValor = {};
+    achados.forEach(function (a) { if (!porValor[a.v] || porValor[a.v].sc < a.sc) porValor[a.v] = a; });
+    const valores = Object.keys(porValor).map(function (k) { return porValor[k]; }).sort(function (a, b) { return b.sc - a.sc || a.i - b.i; });
+    const junto = linhas.join(' ');
+    // nome do lugar
+    let desc = null;
+    const pads = [/(?:estabelecimento|local|loja|favorecido|destino|benefici[aá]rio)\s*:?\s+([^\n]{2,50})/i,
+      /(?:compra|pagamento|transa[cç][aã]o|gasto)[^.]*?\s(?:em|no|na)\s+(?!\d)([A-Za-zÀ-ú0-9][^\n]{2,50})/i,
+      /\d{1,2}:\d{2}\s*[,\-]\s*([A-Za-zÀ-ú][^\n]{2,50})/];
+    for (const re of pads) {
+      for (const l of linhas.concat([junto])) { const m = l.match(re); if (m) { desc = limparDesc(m[1]); if (desc) break; } }
+      if (desc) break;
+    }
+    if (!desc) { // trecho em MAIÚSCULAS que não seja palavra de banco/notificação
+      let melhor = null;
+      const reU = /\b([A-ZÀ-Ú][A-ZÀ-Ú0-9&.'*\/-]+(?:\s+[A-ZÀ-Ú0-9&.'*\/-]{2,}){0,4})\b/g; let m;
+      while ((m = reU.exec(junto))) {
+        const pal = m[1].split(' ').filter(function (w) { return !PALAVRAS_FORA.test(w.replace(/[^A-ZÀ-Ú0-9]/g, '')); });
+        const s = pal.join(' ');
+        if (s.replace(/[^A-ZÀ-Ú]/g, '').length < 3) continue;
+        if (!melhor || s.length > melhor.length) melhor = s;
+      }
+      desc = melhor ? limparDesc(melhor) : null;
+    }
+    // cartão citado no texto
+    const t = PARA_ACENTO(junto);
+    let cartaoId = null, pos = Infinity;
+    (cartoes || []).forEach(function (c) {
+      const base = PARA_ACENTO(c.nome).replace(/^cartao\s+/, '');
+      const nomes = [base].concat(base === 'nubank' ? ['nu pagamentos', 'nubank'] : []);
+      nomes.forEach(function (n) { const i = t.indexOf(n); if (n.length >= 3 && i >= 0 && i < pos) { pos = i; cartaoId = c.id; } });
+    });
+    return {
+      valor: valores.length ? valores[0].v : null, valores: valores.slice(0, 6).map(function (a) { return a.v; }),
+      desc: desc, cartaoId: cartaoId, cat: sugerirCategoria((desc || '') + ' ' + junto, categorias)
+    };
+  }
+
   // ---------- estado ----------
   function estadoVazio() {
     return {
@@ -694,7 +791,7 @@
     MESES: MESES, MESES_CURTO: MESES_CURTO, CATEGORIAS_PADRAO: CATEGORIAS_PADRAO,
     uid: uid, r2: r2, mesKey: mesKey, parseMes: parseMes, addMes: addMes, difMes: difMes, hojeKey: hojeKey,
     nomeMes: nomeMes, nomeMesCurto: nomeMesCurto, dataVenc: dataVenc, vencDe: vencDe, normNome: normNome, noIntervalo: noIntervalo,
-    parseParcela: parseParcela, extrairParcelaNome: extrairParcelaNome, parseValor: parseValor, calcular: calcular,
+    parseParcela: parseParcela, extrairParcelaNome: extrairParcelaNome, parseValor: parseValor, calcular: calcular, lerGasto: lerGasto, sugerirCategoria: sugerirCategoria,
     estadoVazio: estadoVazio, normalizarEstado: normalizarEstado, chavesMeses: chavesMeses,
     parcelaModelo: parcelaModelo, modeloValido: modeloValido,
     acharModeloConta: acharModeloConta, acharModeloEntrada: acharModeloEntrada, acharCartao: acharCartao, acharFin: acharFin,

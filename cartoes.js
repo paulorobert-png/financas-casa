@@ -86,7 +86,7 @@
       '<div class="mes-layout" style="margin-top:12px">' +
       '<div class="col-esq">' +
       '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + cart.id + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
-      '<div class="card"><h3>Novo lançamento · ' + FC.nomeMesCurto(k) + '</h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
+      '<div class="card"><h3>Novo lançamento · ' + FC.nomeMesCurto(k) + '<span class="dir"><button type="button" class="btn peq" data-act="gastoFoto">📷 Foto ou print</button></span></h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
       '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
       '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
       '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label></div>' +
@@ -235,7 +235,9 @@
     if (!App.ui.cat || S.categorias.indexOf(App.ui.cat) < 0) App.ui.cat = S.categorias[0];
     App.modal({
       titulo: 'Novo gasto · ' + FC.nomeMesCurto(k), folha: true,
-      corpo: '<div class="chips rolar" id="lcCartoes">' + lista.map(function (c) { return '<button type="button" class="chip' + (c.id === App.ui.cartao ? ' ativo' : '') + '" data-c="' + c.id + '">💳 ' + App.esc(c.nome) + '</button>'; }).join('') + '</div>' +
+      corpo: '<div class="foto-linha"><button type="button" class="btn foto-btn" id="lcFoto">📷 Foto ou print</button><input type="file" id="lcArq" accept="image/*" hidden>' +
+        '<img id="lcPrev" class="foto-prev" alt="" hidden><div id="lcOcr" class="ocr-status" hidden></div></div><div class="chips" id="lcVals"></div>' +
+        '<div class="chips rolar" id="lcCartoes">' + lista.map(function (c) { return '<button type="button" class="chip' + (c.id === App.ui.cartao ? ' ativo' : '') + '" data-c="' + c.id + '">💳 ' + App.esc(c.nome) + '</button>'; }).join('') + '</div>' +
         '<label class="campo"><span>Valor</span><input name="valor" class="valor-grande" inputmode="decimal" placeholder="0,00" autofocus></label>' +
         '<div class="chips" id="lcCats">' + S.categorias.map(function (c) { return '<button type="button" class="chip' + (c === App.ui.cat ? ' ativo' : '') + '" data-cat="' + App.esc(c) + '">' + App.esc(c) + '</button>'; }).join('') + '</div>' +
         '<div class="form-linha"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
@@ -250,7 +252,16 @@
           const b = ev.target.closest('[data-cat]'); if (!b) return; ev.preventDefault();
           App.ui.cat = b.dataset.cat; f.querySelectorAll('#lcCats .chip').forEach(function (x) { x.classList.toggle('ativo', x === b); });
         };
-        setTimeout(function () { const v = f.querySelector('[name=valor]'); if (v) v.focus(); }, 250);
+        // foto/print: escolher arquivo, tirar foto (celular) ou colar o print (Ctrl+V no computador)
+        const arq = f.querySelector('#lcArq');
+        f.querySelector('#lcFoto').onclick = function (ev) { ev.preventDefault(); arq.value = ''; arq.click(); };
+        arq.onchange = function () { if (arq.files[0] && App.ocr) App.ocr.processar(arq.files[0], f); };
+        f.addEventListener('paste', function (ev) {
+          const it = Array.prototype.find.call((ev.clipboardData || {}).items || [], function (x) { return /^image\//.test(x.type); });
+          if (it && App.ocr) { ev.preventDefault(); App.ocr.processar(it.getAsFile(), f); }
+        });
+        if (App.ui.abrirFoto) { App.ui.abrirFoto = false; arq.click(); }
+        else setTimeout(function () { const v = f.querySelector('[name=valor]'); if (v) v.focus(); }, 250);
       },
       botoes: [{ txt: 'Cancelar', cls: 'grande' }, { txt: 'Adicionar', cls: 'pri grande', principal: true, acao: function (d) {
         const ok = salvarCompra(d); App.salvarUI(); return ok === false ? false : undefined;
