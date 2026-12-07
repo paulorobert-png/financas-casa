@@ -32,9 +32,9 @@
         const cart = FC.acharCartao(S, ct.refId), nomeCart = cart ? cart.nome : '';
         FC.lancamentos(S, ct.refId, k).forEach(function (l) {
           if ((l.c.cat || 'OUTROS') !== cat) return;
-          out.push({ k: k, desc: l.c.desc, valor: Number(l.c.valor) || 0, cartao: nomeCart, parc: l.c.fixo ? 'fixa' : (l.c.pTotal > 1 ? l.n + '/' + l.c.pTotal : ''), cor: l.c.cor });
+          out.push({ k: k, cartId: ct.refId, cid: l.c.id, desc: l.c.desc, valor: Number(l.c.valor) || 0, cartao: nomeCart, parc: l.c.fixo ? 'fixa' : (l.c.pTotal > 1 ? l.n + '/' + l.c.pTotal : ''), cor: l.c.cor });
         });
-        if (cat === 'SEM DETALHE' && ct.ajuste) out.push({ k: k, desc: 'Fatura ' + nomeCart + ' (sem detalhe)', valor: Number(ct.ajuste), cartao: nomeCart, parc: '' });
+        if (cat === 'SEM DETALHE' && ct.ajuste) out.push({ k: k, cartId: ct.refId, ajusteId: ct.id, desc: 'Fatura ' + nomeCart + ' (sem detalhe)', valor: Number(ct.ajuste), cartao: nomeCart, parc: '' });
       });
     });
     return out.sort(function (a, b) { return a.k < b.k ? 1 : a.k > b.k ? -1 : b.valor - a.valor; });
@@ -43,17 +43,37 @@
     const lst = comprasDaCategoria(t, cat), geral = t.id === 'cat-geral';
     const tot = lst.reduce(function (s, x) { return s + x.valor; }, 0);
     let mes = '', h = '';
-    lst.forEach(function (x) {
+    lst.forEach(function (x, i) {
       if (x.k !== mes) { mes = x.k; const sub = lst.filter(function (y) { return y.k === mes; }).reduce(function (s, y) { return s + y.valor; }, 0); h += '<div class="secao-tit">' + FC.nomeMes(mes) + '<span class="dir">' + App.fmt(sub) + '</span></div>'; }
-      h += '<div class="item sem-data' + (x.cor ? ' cor-' + x.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(x.desc) + '</div>' +
+      h += '<div class="item sem-data clic' + (x.cor ? ' cor-' + x.cor : '') + '" data-ir="' + i + '"><div style="min-width:0"><div class="nome">' + App.esc(x.desc) + '</div>' +
         ((geral || x.parc) ? '<div class="sub">' + (geral ? '<span class="tag blue">💳 ' + App.esc(x.cartao) + '</span>' : '') + (x.parc ? '<span class="tag or">' + App.esc(x.parc) + '</span>' : '') + '</div>' : '') +
         '</div><div class="valor">' + App.fmt(x.valor) + '</div><span></span></div>';
     });
     App.modal({
       titulo: cat + ' · ' + t.tit + ' · ' + App.fmt(tot), largo: true,
       corpo: '<p class="nota">' + lst.length + ' compras · ' + App.esc(rotuloPeriodo) + '</p><div class="lista cat-lista">' + (h || '<div class="vazio">Nenhuma compra</div>') + '</div>',
-      botoes: [{ txt: 'Fechar', cls: 'pri', principal: true }]
+      botoes: [{ txt: 'Fechar', cls: 'pri', principal: true }],
+      aoAbrir: function (f) { f.querySelectorAll('[data-ir]').forEach(function (el) { el.onclick = function (ev) { ev.preventDefault(); irParaCompra(lst[+el.dataset.ir]); }; }); }
     });
+  }
+  // Abre Cartões no mês e no cartão da compra e destaca a linha dela
+  function irParaCompra(x) {
+    if (!x || !FC.acharCartao(App.S, x.cartId)) return;
+    App.fecharModal(); fecharZoomJa();
+    App.ui.cartao = x.cartId;
+    App.trocarAba('cartoes', x.k);
+    if (App.cur !== x.k || App.ui.cartao !== x.cartId) { App.cur = x.k; App.ui.cartao = x.cartId; App.render(); window.scrollTo(0, 0); }
+    setTimeout(function () {
+      const main = document.getElementById('app');
+      const ativo = main.querySelector('.cartao-tab.ativo'), abas = main.querySelector('.cartao-tabs');
+      if (ativo && abas) abas.scrollLeft = Math.max(0, ativo.offsetLeft - abas.offsetLeft - 12);
+      const act = x.cid ? 'editarCompra' : 'editarAjuste', id = x.cid || x.ajusteId;
+      const alvo = Array.prototype.find.call(main.querySelectorAll('[data-act="' + act + '"]'), function (el) { return el.dataset.id === id; });
+      if (!alvo) { App.toast('Compra não encontrada neste mês'); return; }
+      alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      alvo.classList.add('achado');
+      setTimeout(function () { alvo.classList.remove('achado'); }, 2600);
+    }, 60);
   }
   App.abrirCategoriaDash = function (id, cat) { const t = tiles.find(function (x) { return x.id === id; }); if (t) abrirCategoria(t, cat); };
   function catsCartao(S, k, ct, alvo) {
@@ -270,6 +290,12 @@
     z.ov.classList.remove('aberto');
     pos(z.card, z.el.getBoundingClientRect());
     setTimeout(function () { z.ov.remove(); z.el.style.visibility = ''; document.body.classList.remove('com-zoom'); }, 800);
+  }
+  function fecharZoomJa() {
+    if (!zoom) return;
+    const z = zoom; zoom = null;
+    if (z.chart) z.chart.destroy();
+    z.ov.remove(); z.el.style.visibility = ''; document.body.classList.remove('com-zoom');
   }
   App.fecharZoom = fecharZoom;
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && zoom) fecharZoom(); });
