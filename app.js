@@ -366,7 +366,7 @@
     let tags = '';
     if (ct.tipo === 'cartao') {
       const n = FC.lancamentos(S, ct.refId, k).length;
-      tags += '<span class="tag blue">💳 gastos ' + FC.nomeMesCurto(k) + (n ? ' · ' + n : '') + '</span>';
+      tags += '<span class="tag blue">💳 <span class="tag-lg">gastos </span>' + FC.nomeMesCurto(k) + (n ? ' · ' + n : '') + '</span>';
     } else if (ct.tipo === 'fin') tags += '<span class="tag or">financiamento</span>';
     else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
     if (st) tags += '<span class="tag prazo">' + App.textoPrazo(App.diasAte(ct.venc)) + '</span>';
