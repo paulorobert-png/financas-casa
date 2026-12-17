@@ -65,6 +65,7 @@
         const r = FC.lerGasto(texto, S.cartoes.filter(function (c) { return FC.noIntervalo(App.cur, c.inicio, c.fim); }), S.categorias);
         if (r.valor != null) { form.valor.value = App.num(r.valor); form.valor.dispatchEvent(new Event('input')); }
         if (r.desc) form.desc.value = r.desc;
+        if (r.data && form.data) form.data.value = r.data;
         if (r.cartaoId) { const b = form.querySelector('#lcCartoes [data-c="' + r.cartaoId + '"]'); if (b) b.click(); }
         if (r.cat) { const b = form.querySelector('#lcCats [data-cat="' + r.cat.replace(/"/g, '') + '"]'); if (b) b.click(); }
         // mais de um valor na imagem: deixa escolher com um toque

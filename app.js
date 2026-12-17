@@ -16,6 +16,27 @@
   App.$ = function (s, el) { return (el || document).querySelector(s); };
   App.hojeISO = function () { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   App.dataBR = function (iso) { if (!iso) return ''; const p = iso.split('-'); return p[2] + '/' + p[1]; };
+  App.dataCurta = function (iso) { if (!/^\d{4}-\d{2}-\d{2}/.test(iso || '')) return ''; const p = iso.split('-'); return p[2].slice(0, 2) + '/' + p[1] + '/' + p[0].slice(2); };
+  App.quandoHTML = function (txt) { return txt ? '<small class="quando">' + App.esc(txt) + '</small>' : ''; };
+  App.textoPago = function (ct) { return 'pago' + (ct.pagoEm ? ' ' + App.dataBR(ct.pagoEm) : '') + (ct.pagoBanco ? ' · ' + ct.pagoBanco : ''); };
+  // bancos já usados nos pagamentos (mais usados primeiro) + os comuns
+  App.bancosUsados = function () {
+    const n = {};
+    Object.keys(App.S.meses).forEach(function (k) { App.S.meses[k].contas.forEach(function (c) { if (c.pagoBanco) n[c.pagoBanco] = (n[c.pagoBanco] || 0) + 1; }); });
+    const usados = Object.keys(n).sort(function (a, b) { return n[b] - n[a]; });
+    const vistos = {};
+    return usados.concat(['Nubank', 'Bradesco', 'Santander', 'Itaú', 'Inter', 'C6', 'Caixa', 'Dinheiro']).filter(function (b) { const s = b.toLowerCase(); if (vistos[s]) return false; vistos[s] = 1; return true; }).slice(0, 10);
+  };
+  App.camposPagamentoHTML = function (data, banco) {
+    return '<div class="pag-campos"><div class="form-linha"><label class="campo"><span>Data do pagamento</span><input type="date" name="pagoEm" value="' + App.esc(data || App.hojeISO()) + '"></label>' +
+      '<label class="campo"><span>Banco</span><input name="banco" value="' + App.esc(banco || '') + '" placeholder="Ex.: Nubank" autocomplete="off"></label></div>' +
+      '<div class="chips rolar pag-bancos">' + App.bancosUsados().map(function (b) { return '<button type="button" class="chip' + (b === banco ? ' ativo' : '') + '" data-banco="' + App.esc(b) + '">' + App.esc(b) + '</button>'; }).join('') + '</div></div>';
+  };
+  App.ligarPagamento = function (f) {
+    const box = f.querySelector('.pag-bancos'), inp = f.querySelector('[name=banco]'); if (!box || !inp) return;
+    box.onclick = function (ev) { const b = ev.target.closest('[data-banco]'); if (!b) return; ev.preventDefault(); inp.value = b.dataset.banco; box.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('ativo', x === b); }); };
+    inp.oninput = function () { box.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('ativo', x.dataset.banco === inp.value.trim()); }); };
+  };
   App.classeSinal = function (v) { return v < 0 ? 'neg' : v > 0 ? 'pos' : ''; };
   App.mes = function () { return FC.garantirMes(App.S, App.cur); };
   // Cartões: o mês de gasto é o mês de hoje (o fechamento de cada fatura não é conhecido).
@@ -370,10 +391,9 @@
     } else if (ct.tipo === 'fin') tags += '<span class="tag or">financiamento</span>';
     else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
     if (st) tags += '<span class="tag prazo">' + App.textoPrazo(App.diasAte(ct.venc)) + '</span>';
-    if (ct.pago && ct.pagoEm) tags += '<span class="tag ok">pago ' + App.dataBR(ct.pagoEm) + '</span>';
     return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="abrirConta" data-id="' + ct.id + '">' + App.dataBadge(ct.venc) +
       '<div style="min-width:0"><div class="nome">' + App.esc(FC.rotuloConta(S, k, ct)) + '</div><div class="sub">' + tags + '</div></div>' +
-      '<div class="valor">' + App.fmt(v) + '</div>' +
+      '<div class="valor">' + App.fmt(v) + (ct.pago ? App.quandoHTML(App.textoPago(ct)) : '') + '</div>' +
       '<button type="button" class="btn-pagar' + (ct.pago ? ' feito' : '') + '" data-act="pagar" data-id="' + ct.id + '" title="' + (ct.pago ? 'Desfazer pagamento' : 'Marcar como paga') + '">✓</button></div>';
   }
   App.anelHTML = function (feitos, total, rotulo) {
@@ -384,11 +404,15 @@
       '<div class="anel-centro"><b>' + feitos + '<span class="mut" style="font-size:.55em">/' + total + '</span></b><small>' + App.esc(rotulo) + '</small></div></div>';
   };
   // Paga/desfaz uma conta. Parcela de carro/empréstimo atualiza também o cronograma.
-  App.definirPago = function (ct, pago) {
-    const data = pago ? App.hojeISO() : null;
+  // op = { data: 'AAAA-MM-DD', banco: 'Nubank' }; sem op usa hoje e o último banco usado
+  App.definirPago = function (ct, pago, op) {
+    op = op || {};
+    const data = pago ? (/^\d{4}-\d{2}-\d{2}$/.test(op.data || '') ? op.data : App.hojeISO()) : null;
     const f = ct.tipo === 'fin' && ct.parcN ? FC.acharFin(App.S, ct.refId) : null;
     if (f && f.parcelas) FC.marcarParcela(App.S, f, ct.parcN, pago, data);
     ct.pago = !!pago; ct.pagoEm = data;
+    const banco = pago ? String(op.banco != null ? op.banco : (App.ui.ultimoBanco || '')).replace(/\s+/g, ' ').trim() : '';
+    if (banco) { ct.pagoBanco = banco; if (App.ui.ultimoBanco !== banco) { App.ui.ultimoBanco = banco; App.salvarUI(); } } else delete ct.pagoBanco;
   };
   App.kpisHTML = function (t) {
     return '<div class="kpis">' +
@@ -504,7 +528,7 @@
     if (!ct) return;
     const nome = FC.rotuloConta(App.S, App.cur, ct);
     App.mudar(function () { App.definirPago(ct, !ct.pago); });
-    if (ct.pago) App.toast(nome + ' foi para Pagas', { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirPago(ct, false); }); } });
+    if (ct.pago) App.toast(nome + ' foi para Pagas' + (ct.pagoBanco ? ' · ' + ct.pagoBanco : ''), { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirPago(ct, false); }); } });
   };
 
   App.acts.novaConta = function () {
@@ -558,10 +582,11 @@
     const S = App.S, k = App.cur, ct = App.mes().contas.find(function (c) { return c.id === el.dataset.id; });
     if (!ct) return;
     const v = FC.valorConta(S, k, ct), nome = FC.rotuloConta(S, k, ct), d = ct.venc ? App.diasAte(ct.venc) : null;
-    const st = ct.pago ? '<span class="tag ok">paga em ' + App.dataBR(ct.pagoEm) + '</span>' : (d != null ? '<span class="tag prazo ' + (FC.urgencia(d) || '') + '">' + App.textoPrazo(d) + '</span>' : '');
+    const st = ct.pago ? '<span class="tag ok">paga em ' + App.dataBR(ct.pagoEm) + (ct.pagoBanco ? ' · ' + App.esc(ct.pagoBanco) : '') + '</span>' : (d != null ? '<span class="tag prazo ' + (FC.urgencia(d) || '') + '">' + App.textoPrazo(d) + '</span>' : '');
     const corpo = '<div class="conf-conta ' + (ct.pago ? '' : FC.urgencia(d)) + '">' + App.dataBadge(ct.venc) +
       '<div><div class="conf-valor">' + App.fmt(v) + '</div><div class="sub">' + st + '</div></div></div>' +
-      '<p class="conf-pergunta">' + (ct.pago ? 'Desfazer o pagamento desta conta?' : 'Você já pagou esta conta?') + '</p>';
+      (ct.pago ? '' : '<p class="conf-pergunta">Você já pagou esta conta?</p>');
+    const campos = App.camposPagamentoHTML(ct.pago ? ct.pagoEm : App.hojeISO(), ct.pago ? (ct.pagoBanco || '') : (App.ui.ultimoBanco || ''));
     const editar = { txt: ct.tipo === 'cartao' ? '💳 Ver fatura' : '✎ Editar', cls: 'peq', esq: true, acao: function () { setTimeout(function () { App.acts.editarConta(el); }, 30); } };
     if (App.leitura) {
       App.modal({ titulo: nome, folha: true, corpo: corpo.replace(/<p class="conf-pergunta">[\s\S]*?<\/p>/, ''),
@@ -569,12 +594,13 @@
       return;
     }
     App.modal({
-      titulo: nome, folha: true, corpo: corpo,
+      titulo: nome, folha: true, corpo: corpo + campos, aoAbrir: App.ligarPagamento,
       botoes: ct.pago
-        ? [editar, { txt: 'Não', cls: 'grande' }, { txt: 'Sim, desfazer', cls: 'perigo grande', principal: true, acao: function () { App.mudar(function () { App.definirPago(ct, false); }); App.toast(nome + ' voltou para A pagar'); } }]
-        : [editar, { txt: 'Não', cls: 'grande' }, { txt: '✓ Sim, paguei', cls: 'ok grande', principal: true, acao: function () {
-            App.mudar(function () { App.definirPago(ct, true); });
-            App.toast(nome + ' foi para Pagas', { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirPago(ct, false); }); } });
+        ? [editar, { txt: 'Desfazer pagamento', cls: 'perigo grande', acao: function () { App.mudar(function () { App.definirPago(ct, false); }); App.toast(nome + ' voltou para A pagar'); } },
+           { txt: 'Salvar', cls: 'pri grande', principal: true, acao: function (d) { App.mudar(function () { App.definirPago(ct, true, { data: d.pagoEm, banco: d.banco }); }); } }]
+        : [editar, { txt: 'Não', cls: 'grande' }, { txt: '✓ Sim, paguei', cls: 'ok grande', principal: true, acao: function (d) {
+            App.mudar(function () { App.definirPago(ct, true, { data: d.pagoEm, banco: d.banco }); });
+            App.toast(nome + ' foi para Pagas' + (ct.pagoBanco ? ' · ' + ct.pagoBanco : ''), { txt: 'Desfazer', fn: function () { App.mudar(function () { App.definirPago(ct, false); }); } });
           } }]
     });
   };

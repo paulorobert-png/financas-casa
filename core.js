@@ -192,9 +192,18 @@
       const nomes = [base].concat(base === 'nubank' ? ['nu pagamentos', 'nubank'] : []);
       nomes.forEach(function (n) { const i = t.indexOf(n); if (n.length >= 3 && i >= 0 && i < pos) { pos = i; cartaoId = c.id; } });
     });
+    // data da compra (dd/mm, dd/mm/aa ou dd/mm/aaaa); sem ano = a mais recente que não está no futuro
+    let data = null;
+    const reD = /\b(\d{2})\/(\d{2})(?:\/(\d{4}|\d{2}))?\b/g; let mD;
+    while (!data && (mD = reD.exec(junto))) {
+      const dd = +mD[1], mm = +mD[2]; if (dd < 1 || dd > 31 || mm < 1 || mm > 12) continue;
+      let aa = mD[3] ? +mD[3] : new Date().getFullYear(); if (aa < 100) aa += 2000;
+      if (!mD[3] && new Date(aa, mm - 1, dd) > new Date()) aa--;
+      data = aa + '-' + String(mm).padStart(2, '0') + '-' + String(dd).padStart(2, '0');
+    }
     return {
       valor: valores.length ? valores[0].v : null, valores: valores.slice(0, 6).map(function (a) { return a.v; }),
-      desc: desc, cartaoId: cartaoId, cat: sugerirCategoria((desc || '') + ' ' + junto, categorias)
+      desc: desc, cartaoId: cartaoId, cat: sugerirCategoria((desc || '') + ' ' + junto, categorias), data: data
     };
   }
 
@@ -591,7 +600,7 @@
         const x = b[id], y = a[id];
         const dono = x.modeloId || x.refId;
         if (!y) { if (!dono || !modNovo[dono]) add('novo', 'Conta no mês: ' + rot(B, x) + ' ' + brl(valorConta(B, k, x)), k); return; }
-        if (!!y.pago !== !!x.pago) add(x.pago ? 'pago' : 'alterado', (x.pago ? 'Pagou ' : 'Desmarcou pagamento: ') + rot(B, x) + ' ' + brl(valorConta(B, k, x)), k);
+        if (!!y.pago !== !!x.pago) add(x.pago ? 'pago' : 'alterado', (x.pago ? 'Pagou ' : 'Desmarcou pagamento: ') + rot(B, x) + ' ' + brl(valorConta(B, k, x)) + (x.pago && x.pagoBanco ? ' · ' + x.pagoBanco : ''), k);
         if (x.tipo !== 'cartao' && r2(y.valor) !== r2(x.valor)) {
           if (!(dono && modValorMudou[dono] && jaValor[dono])) add('alterado', 'Valor de ' + rot(B, x) + ': ' + brl(y.valor) + ' → ' + brl(x.valor) + (dono && modValorMudou[dono] ? ' (e meses seguintes)' : ''), k);
           if (dono) jaValor[dono] = 1;

@@ -707,3 +707,10 @@ body.com-zoom .modal-fundo { z-index: 95; }
 /* etiquetas dos blocos nunca passam da borda do bloco */
 .blocos .item .tag { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
 @media (max-width: 720px) { .blocos .item .tag-lg { display: none; } }
+/* datas pequenas embaixo do valor (compras e pagamentos) */
+.valor .quando { display: block; font-family: inherit; font-size: 10.5px; font-weight: 600; letter-spacing: 0; line-height: 1.25; color: var(--mut); margin-top: 2px; white-space: normal; overflow-wrap: anywhere; }
+.item.pago .valor .quando { color: var(--ok); }
+.form-linha.l4 { grid-template-columns: 1fr 1fr 1.35fr; } .form-linha.l4 > :first-child { grid-column: 1 / -1; }
+.form-linha > .campo { min-width: 0; } .form-linha .campo input { min-width: 0; width: 100%; }
+.pag-campos { display: grid; gap: 8px; margin-top: 12px; }
+@media (max-width: 720px) { .form-linha.l4 { grid-template-columns: 1fr 1fr; } .form-linha.l4 > :last-child { grid-column: 1 / -1; } }

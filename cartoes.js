@@ -43,7 +43,7 @@
       const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
       const resto = !c.fixo && c.pTotal > 1 && l.n < c.pTotal ? '<span>falta ' + App.fmt((c.pTotal - l.n) * c.valor) + '</span>' : '';
       return '<div class="item clic' + (c.cor ? ' cor-' + c.cor : '') + '" data-act="editarCompra" data-id="' + c.id + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
-        (badge || resto ? '<div class="sub">' + badge + resto + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
+        (badge || resto ? '<div class="sub">' + badge + resto + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
     }
     function grupo(tit, arr) {
       if (!arr.length) return '';
@@ -87,9 +87,10 @@
       '<div class="col-esq">' +
       '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + cart.id + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
       '<div class="card"><h3>Novo lançamento · ' + FC.nomeMesCurto(k) + '<span class="dir"><button type="button" class="btn peq" data-act="gastoFoto">📷 Foto ou print</button></span></h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
-      '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
+      '<div class="form-linha l4"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
       '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
-      '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label></div>' +
+      '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label>' +
+      '<label class="campo"><span>Data</span><input type="date" name="data" value="' + dataPadrao(k) + '"></label></div>' +
       '<datalist id="listaDesc">' + descricoesUsadas(S).map(function (d) { return '<option value="' + App.esc(d) + '">'; }).join('') + '</datalist>' +
       '<div class="chips">' + chips + '</div>' +
       '<div class="linha-btns" style="align-items:center"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês (até eu remover)</label>' +
@@ -126,7 +127,7 @@
   function linhaGasto(l) {
     const c = l.c;
     const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
-    return '<div class="item sem-data' + (c.cor ? ' cor-' + c.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + (badge ? '<div class="sub">' + badge + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + '</div><span></span></div>';
+    return '<div class="item sem-data' + (c.cor ? ' cor-' + c.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + (badge ? '<div class="sub">' + badge + '</div>' : '') + '</div><div class="valor">' + App.fmt(c.valor) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
   }
   // Gastos anotados numa fatura (para a tela suspensa)
   function gastosFatura(S, cart, k) {
@@ -199,9 +200,12 @@
     if (at) at.parentNode.scrollLeft = Math.max(0, at.offsetLeft - at.parentNode.offsetLeft - 12);
   };
 
+  // data sugerida: hoje, quando o lançamento é no mês de hoje
+  function dataPadrao(k) { return k === FC.hojeKey() ? App.hojeISO() : ''; }
   function adicionarCompra(f) {
-    return salvarCompra({ desc: f.desc.value, valor: f.valor.value, parc: f.parc.value, fixa: f.fixa.checked, dividir: f.dividir.checked });
+    return salvarCompra({ desc: f.desc.value, valor: f.valor.value, parc: f.parc.value, fixa: f.fixa.checked, dividir: f.dividir.checked, data: f.data ? f.data.value : '' });
   }
+  let ultimoLanc = null; // trava contra toque duplo no Adicionar
   // d = { desc, valor, parc, fixa, dividir } (vem do formulário da tela ou da janela do "+")
   function salvarCompra(d) {
     const S = App.S, k = App.cur;
@@ -218,6 +222,11 @@
     if (d.dividir && p.total > 1) v = FC.r2(v / p.total);
     const c = { id: FC.uid(), cartaoId: App.ui.cartao, desc: desc, cat: App.ui.cat, valor: v, inicio: k };
     if (fixa) { c.fixo = true; c.fim = null; } else { c.pIni = p.ini; c.pTotal = p.total; }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) c.data = d.data;
+    // o mesmo lançamento de novo em menos de 2 s é toque duplo: não grava outra vez
+    const chave = [c.cartaoId, k, c.desc, c.valor, c.pIni || '', c.pTotal || '', c.fixo ? 1 : 0, c.data || ''].join('|'), agora = Date.now();
+    if (ultimoLanc && ultimoLanc.chave === chave && agora - ultimoLanc.t < 2000) return true;
+    ultimoLanc = { chave: chave, t: agora };
     App.mudar(function () { S.compras.push(c); });
     App.toast(desc + ' lançado' + (fixa ? ' (fixa)' : p.total > 1 ? ' (' + p.ini + '/' + p.total + ')' : ''), {
       txt: 'Desfazer', fn: function () { App.mudar(function (S2) { S2.compras = S2.compras.filter(function (x) { return x !== c; }); }); }
@@ -240,8 +249,9 @@
         '<div class="chips rolar" id="lcCartoes">' + lista.map(function (c) { return '<button type="button" class="chip' + (c.id === App.ui.cartao ? ' ativo' : '') + '" data-c="' + c.id + '">💳 ' + App.esc(c.nome) + '</button>'; }).join('') + '</div>' +
         '<label class="campo"><span>Valor</span><input name="valor" class="valor-grande" inputmode="decimal" placeholder="0,00" autofocus></label>' +
         '<div class="chips" id="lcCats">' + S.categorias.map(function (c) { return '<button type="button" class="chip' + (c === App.ui.cat ? ' ativo' : '') + '" data-cat="' + App.esc(c) + '">' + App.esc(c) + '</button>'; }).join('') + '</div>' +
-        '<div class="form-linha"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
-        '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label></div>' +
+        '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
+        '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label>' +
+        '<label class="campo"><span>Data</span><input type="date" name="data" value="' + dataPadrao(k) + '"></label></div>' +
         '<div class="linha-btns"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês</label><label class="check"><input type="checkbox" name="dividir"> Valor é o total (dividir)</label></div>',
       aoAbrir: function (f) {
         f.querySelector('#lcCartoes').onclick = function (ev) {
@@ -354,7 +364,8 @@
     let corpo = App.campo('Descrição', 'desc', c.desc) +
       '<div class="form-linha">' + App.campoValor(c.fixo ? 'Valor por mês' : 'Valor da parcela', 'valor', c.valor, 'autofocus') +
       '<label class="campo"><span>Categoria</span><select name="cat">' + catOpts + '</select></label></div>' +
-      '<label class="campo"><span>Cartão</span><select name="cartaoId">' + cartOpts + '</select></label>' +
+      '<div class="form-linha"><label class="campo"><span>Cartão</span><select name="cartaoId">' + cartOpts + '</select></label>' +
+      '<label class="campo"><span>Data da compra</span><input type="date" name="data" value="' + App.esc(c.data || '') + '"></label></div>' +
       '<div class="campo"><span>Cor</span><div class="cores">' + CORES.map(function (x) {
         return '<label class="cor-op' + (x[0] ? ' cor-' + x[0] : ' sem-cor') + '" title="' + x[1] + '"><input type="radio" name="cor" value="' + x[0] + '"' + ((c.cor || '') === x[0] ? ' checked' : '') + '><i></i></label>';
       }).join('') + '</div></div>';
@@ -388,12 +399,14 @@
           // valor novo só daqui pra frente: fecha a antiga e abre uma nova
           const nova = Object.assign({}, c, { id: FC.uid(), inicio: k, valor: v, desc: desc, cat: d.cat, cartaoId: d.cartaoId, pular: {} });
           if (d.cor) nova.cor = d.cor; else delete nova.cor;
+          if (/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) nova.data = d.data; else delete nova.data;
           c.fim = FC.addMes(k, -1);
           S2.compras.push(nova);
           return;
         }
         c.desc = desc; c.cat = d.cat; c.valor = v; c.cartaoId = d.cartaoId;
         if (d.cor) c.cor = d.cor; else delete c.cor;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d.data || '')) c.data = d.data; else delete c.data;
         if (p && c.soMes) { c.pIni = p.ini; c.pTotal = p.total; }
         else if (p) {
           c.pTotal = p.total;

@@ -32,7 +32,7 @@
         const cart = FC.acharCartao(S, ct.refId), nomeCart = cart ? cart.nome : '';
         FC.lancamentos(S, ct.refId, k).forEach(function (l) {
           if ((l.c.cat || 'OUTROS') !== cat) return;
-          out.push({ k: k, cartId: ct.refId, cid: l.c.id, desc: l.c.desc, valor: Number(l.c.valor) || 0, cartao: nomeCart, parc: l.c.fixo ? 'fixa' : (l.c.pTotal > 1 ? l.n + '/' + l.c.pTotal : ''), cor: l.c.cor });
+          out.push({ k: k, cartId: ct.refId, cid: l.c.id, desc: l.c.desc, valor: Number(l.c.valor) || 0, cartao: nomeCart, parc: l.c.fixo ? 'fixa' : (l.c.pTotal > 1 ? l.n + '/' + l.c.pTotal : ''), cor: l.c.cor, data: l.c.data });
         });
         if (cat === 'SEM DETALHE' && ct.ajuste) out.push({ k: k, cartId: ct.refId, ajusteId: ct.id, desc: 'Fatura ' + nomeCart + ' (sem detalhe)', valor: Number(ct.ajuste), cartao: nomeCart, parc: '' });
       });
@@ -47,7 +47,7 @@
       if (x.k !== mes) { mes = x.k; const sub = lst.filter(function (y) { return y.k === mes; }).reduce(function (s, y) { return s + y.valor; }, 0); h += '<div class="secao-tit">' + FC.nomeMes(mes) + '<span class="dir">' + App.fmt(sub) + '</span></div>'; }
       h += '<div class="item sem-data clic' + (x.cor ? ' cor-' + x.cor : '') + '" data-ir="' + i + '"><div style="min-width:0"><div class="nome">' + App.esc(x.desc) + '</div>' +
         ((geral || x.parc) ? '<div class="sub">' + (geral ? '<span class="tag blue">💳 ' + App.esc(x.cartao) + '</span>' : '') + (x.parc ? '<span class="tag or">' + App.esc(x.parc) + '</span>' : '') + '</div>' : '') +
-        '</div><div class="valor">' + App.fmt(x.valor) + '</div><span></span></div>';
+        '</div><div class="valor">' + App.fmt(x.valor) + App.quandoHTML(App.dataCurta(x.data)) + '</div><span></span></div>';
     });
     App.modal({
       titulo: cat + ' · ' + t.tit + ' · ' + App.fmt(tot), largo: true,
