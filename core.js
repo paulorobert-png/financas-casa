@@ -350,14 +350,99 @@
     for (const c of S.compras) {
       if (c.cartaoId !== cartaoId) continue;
       const n = compraEm(c, k);
-      if (n !== null) out.push({ c: c, n: n });
+      if (n !== null) out.push({ c: c, n: n, v: valorParcela(c, n) });
     }
     return out;
   }
   function totalLancamentos(S, cartaoId, k) {
     let t = 0;
-    for (const l of lancamentos(S, cartaoId, k)) t += Number(l.c.valor) || 0;
+    for (const l of lancamentos(S, cartaoId, k)) t += l.v;
     return r2(t);
+  }
+  // Valor da parcela n. Com c.total (compra lançada pelo total), os centavos são distribuídos
+  // para a soma das parcelas dar exatamente o total (214,58 em 3x = 71,52 + 71,53 + 71,53).
+  function valorParcela(c, n) {
+    const T = c.pTotal || 1;
+    if (c.total == null || c.fixo || c.soMes || T <= 1 || !n) return Number(c.valor) || 0;
+    const cents = Math.round(Number(c.total) * 100);
+    if (!(cents > 0)) return Number(c.valor) || 0;
+    const base = Math.floor(cents / T), resto = cents - base * T;
+    return (base + (n > T - resto ? 1 : 0)) / 100;
+  }
+  function totalCompra(c) { return c.total != null ? r2(c.total) : r2((c.fixo ? 1 : (c.pTotal || 1)) * (Number(c.valor) || 0)); }
+  // quanto ainda falta pagar depois da parcela n
+  function restoCompra(c, n) {
+    if (c.fixo || !n) return 0;
+    let t = 0; for (let i = n + 1; i <= (c.pTotal || 1); i++) t += valorParcela(c, i);
+    return r2(t);
+  }
+  // Já existe no mesmo cartão e mês um lançamento com o mesmo valor? (devolve o lançamento ou null)
+  function duplicadoDe(S, c, k) {
+    const n = compraEm(c, k); if (n === null) return null;
+    const v = Math.round(valorParcela(c, n) * 100);
+    return lancamentos(S, c.cartaoId, k).find(function (l) { return l.c.id !== c.id && Math.round(l.v * 100) === v; }) || null;
+  }
+  // ---------- extrato do banco (PDF) ----------
+  // linhas = [{ cels: [{ x, t }] }] na ordem da página. Devolve { itens, pagamentos, total, ref, cabecalho }.
+  function lerExtrato(linhas, hojeISO) {
+    const reVal = /^-?\s*(?:R\$\s*)?-?\s*\d{1,3}(?:\.\d{3})*,\d{2}$/;
+    const val = function (t) { const s = String(t); const n = Number(s.replace(/[^\d,]/g, '').replace(',', '.')); return /-/.test(s) ? -n : n; };
+    const semAc = function (s) { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); };
+    const txt = function (l) { return l.cels.map(function (c) { return c.t; }).join(' '); };
+    let hi = linhas.findIndex(function (l) { return l.cels.some(function (c) { return semAc(c.t) === 'historico'; }); });
+    let colDesc = null, colFim = null;
+    if (hi >= 0) {
+      const h = linhas[hi].cels, ih = h.findIndex(function (c) { return semAc(c.t) === 'historico'; });
+      colDesc = h[ih].x; colFim = h[ih + 1] ? h[ih + 1].x : null;
+    }
+    const cab = (hi >= 0 ? linhas.slice(0, hi) : linhas.slice(0, 6)).map(txt).join(' ');
+    let ref = hojeISO || null;
+    const mr = cab.match(/(\d{2})\/(\d{2})\/(\d{4})/); if (mr) ref = mr[3] + '-' + mr[2] + '-' + mr[1];
+    const ehDesc = function (c) { return colDesc == null || (c.x >= colDesc - 8 && (colFim == null || c.x < colFim - 4)); };
+    const itens = [], pagamentos = []; let total = null, cur = null;
+    (hi >= 0 ? linhas.slice(hi + 1) : linhas).forEach(function (l) {
+      if (!l.cels.length) return;
+      const t = txt(l);
+      if (/total da fatura/i.test(t)) { const u = l.cels[l.cels.length - 1].t; if (reVal.test(u.trim())) total = val(u); cur = null; return; }
+      if (/\btotal\b/i.test(t) && !/^\d{2}\//.test(l.cels[0].t)) { cur = null; return; }
+      const m = l.cels[0].t.match(/^(\d{2})\/(\d{2})(?:\/(\d{2,4}))?(?:\s+(.*))?$/);
+      const ult = l.cels[l.cels.length - 1].t.trim();
+      if (m && l.cels.length > 1 && reVal.test(ult)) {
+        const dd = +m[1], mm = +m[2]; if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return;
+        let aa = m[3] ? +m[3] : (ref ? +ref.slice(0, 4) : new Date().getFullYear()); if (aa < 100) aa += 2000;
+        let data = aa + '-' + String(mm).padStart(2, '0') + '-' + String(dd).padStart(2, '0');
+        if (!m[3] && ref && data > ref) data = (aa - 1) + data.slice(4);
+        let desc;
+        if (colDesc != null) desc = (m[4] ? m[4] + ' ' : '') + l.cels.slice(1, -1).filter(ehDesc).map(function (c) { return c.t; }).join(' ');
+        else { const tk = t.split(/\s+/).slice(1, -1); while (tk.length && /^(R\$|US\$|-?[\d.,]+)$/.test(tk[tk.length - 1])) tk.pop(); desc = tk.join(' '); }
+        cur = { data: data, desc: desc, valor: val(ult) };
+        itens.push(cur);
+        return;
+      }
+      // continuação da descrição (linha de baixo sem data)
+      if (cur && !m) { const ext = l.cels.filter(function (c) { return ehDesc(c) && !reVal.test(c.t.trim()); }).map(function (c) { return c.t; }).join(' '); if (ext && ext.length < 40) cur.desc += ' ' + ext; }
+    });
+    const compras = [];
+    itens.forEach(function (it) {
+      it.desc = String(it.desc || '').replace(/\s+/g, ' ').trim();
+      const p = it.desc.match(/^(.*?)\s*(\d{1,2})\s*\/\s*(\d{1,2})$/);
+      if (p && +p[2] >= 1 && +p[2] <= +p[3] && +p[3] > 1 && +p[3] <= 48) { it.desc = p[1].trim(); it.n = +p[2]; it.t = +p[3]; }
+      if (it.valor < 0 && /pagamento|pgto/i.test(it.desc)) pagamentos.push(it); else compras.push(it);
+    });
+    return { itens: compras, pagamentos: pagamentos, total: total, ref: ref, cabecalho: cab };
+  }
+  // Compara o extrato com os lançamentos do cartão no mês: pareia por valor (e parcela, quando tem).
+  function conferirExtrato(S, cartaoId, k, itens) {
+    const cents = function (x) { return Math.round(x * 100); };
+    const app = lancamentos(S, cartaoId, k).map(function (l) { return { id: l.c.id, desc: l.c.desc, v: l.v, n: l.c.fixo ? 0 : l.n, t: l.c.fixo ? 0 : (l.c.pTotal || 1), fixo: !!l.c.fixo, data: l.c.data, ok: false }; });
+    const banco = (itens || []).map(function (b) { return Object.assign({}, b, { ok: false }); });
+    const par = function (b, a) { a.ok = b.ok = true; b.app = a; };
+    banco.forEach(function (b) { if (!b.t) return; const a = app.find(function (a) { return !a.ok && cents(a.v) === cents(b.valor) && a.n === b.n && a.t === b.t; }); if (a) par(b, a); });
+    banco.forEach(function (b) { if (b.ok) return; const a = app.find(function (a) { return !a.ok && cents(a.v) === cents(b.valor); }); if (a) par(b, a); });
+    const sobram = app.filter(function (a) { return !a.ok; });
+    sobram.forEach(function (a) { a.dup = app.some(function (o) { return o !== a && cents(o.v) === cents(a.v); }); });
+    return { batem: banco.filter(function (b) { return b.ok; }), faltam: banco.filter(function (b) { return !b.ok; }), sobram: sobram,
+      totalBanco: r2(banco.reduce(function (s, b) { return s + b.valor; }, 0)), totalApp: totalLancamentos(S, cartaoId, k), nApp: app.length };
   }
 
   // ---------- valor e rótulo de uma conta no mês ----------
@@ -806,6 +891,7 @@
     acharModeloConta: acharModeloConta, acharModeloEntrada: acharModeloEntrada, acharCartao: acharCartao, acharFin: acharFin,
     finValido: finValido, finNumero: finNumero, finResumo: finResumo, finParcelaDoMes: finParcelaDoMes, marcarParcela: marcarParcela,
     compraEm: compraEm, lancamentos: lancamentos, totalLancamentos: totalLancamentos,
+    valorParcela: valorParcela, totalCompra: totalCompra, restoCompra: restoCompra, duplicadoDe: duplicadoDe, lerExtrato: lerExtrato, conferirExtrato: conferirExtrato,
     valorConta: valorConta, rotuloConta: rotuloConta, grupoConta: grupoConta, nomeEntrada: nomeEntrada,
     preencherMes: preencherMes, garantirMes: garantirMes, reconciliar: reconciliar, propagarValorModelo: propagarValorModelo,
     totaisMes: totaisMes, aluguelLiquido: aluguelLiquido,

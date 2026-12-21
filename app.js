@@ -790,7 +790,7 @@
 
   // ---------- eventos globais ----------
   // ações permitidas no modo visualização (o resto é bloqueado)
-  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
+  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
   document.addEventListener('click', function (ev) {
     const el = ev.target.closest('[data-act]');
     if (!el || el.closest('#modal')) return;

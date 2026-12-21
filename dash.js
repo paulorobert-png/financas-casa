@@ -32,7 +32,7 @@
         const cart = FC.acharCartao(S, ct.refId), nomeCart = cart ? cart.nome : '';
         FC.lancamentos(S, ct.refId, k).forEach(function (l) {
           if ((l.c.cat || 'OUTROS') !== cat) return;
-          out.push({ k: k, cartId: ct.refId, cid: l.c.id, desc: l.c.desc, valor: Number(l.c.valor) || 0, cartao: nomeCart, parc: l.c.fixo ? 'fixa' : (l.c.pTotal > 1 ? l.n + '/' + l.c.pTotal : ''), cor: l.c.cor, data: l.c.data });
+          out.push({ k: k, cartId: ct.refId, cid: l.c.id, desc: l.c.desc, valor: l.v, cartao: nomeCart, parc: l.c.fixo ? 'fixa' : (l.c.pTotal > 1 ? l.n + '/' + l.c.pTotal : ''), cor: l.c.cor, data: l.c.data });
         });
         if (cat === 'SEM DETALHE' && ct.ajuste) out.push({ k: k, cartId: ct.refId, ajusteId: ct.id, desc: 'Fatura ' + nomeCart + ' (sem detalhe)', valor: Number(ct.ajuste), cartao: nomeCart, parc: '' });
       });
@@ -77,7 +77,7 @@
   }
   App.abrirCategoriaDash = function (id, cat) { const t = tiles.find(function (x) { return x.id === id; }); if (t) abrirCategoria(t, cat); };
   function catsCartao(S, k, ct, alvo) {
-    FC.lancamentos(S, ct.refId, k).forEach(function (l) { soma(alvo, l.c.cat || 'OUTROS', l.c.valor); });
+    FC.lancamentos(S, ct.refId, k).forEach(function (l) { soma(alvo, l.c.cat || 'OUTROS', l.v); });
     if (ct.ajuste) soma(alvo, 'SEM DETALHE', ct.ajuste);
   }
   function agregar(S, ks) {

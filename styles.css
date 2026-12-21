@@ -714,3 +714,13 @@ body.com-zoom .modal-fundo { z-index: 95; }
 .form-linha > .campo { min-width: 0; } .form-linha .campo input { min-width: 0; width: 100%; }
 .pag-campos { display: grid; gap: 8px; margin-top: 12px; }
 @media (max-width: 720px) { .form-linha.l4 { grid-template-columns: 1fr 1fr; } .form-linha.l4 > :last-child { grid-column: 1 / -1; } }
+/* conferir com o PDF do banco */
+.conf-ext { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 6px; }
+.conf-ext > div { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: #f8fafc; min-width: 0; }
+.conf-ext small { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conf-ext b { display: block; font-size: 16px; margin-top: 2px; }
+.conf-ext span { font-size: 11px; color: var(--mut); }
+.conf-ext .bom { background: var(--ok2); border-color: #7fd3a3; } .conf-ext .bom b { color: var(--ok); }
+.conf-ext .ruim { background: var(--bad2); border-color: #ef8b7c; } .conf-ext .ruim b { color: var(--bad); }
+.conf-batem { margin-top: 10px; } .conf-batem summary { cursor: pointer; font-weight: 800; font-size: 13px; padding: 6px 0; }
+@media (max-width: 720px) { .conf-ext b { font-size: 14px; } }
