@@ -669,11 +669,18 @@
       if (y.cartaoId !== x.cartaoId) m.push('cartão ' + nomeCartao(A, y.cartaoId) + ' → ' + cn);
       if (y.pTotal !== x.pTotal || y.pIni !== x.pIni || y.inicio !== x.inicio) m.push('parcelas ' + parc(y).trim() + ' → ' + parc(x).trim());
       if (m.length) add('cartao', 'Lançamento alterado (' + x.desc + '): ' + m.join(', '));
+      notasDiff(y.notas, x.notas, x.desc, x.inicio);
       if ((y.fim || null) !== (x.fim || null) && x.fim) add('removido', 'Fixa no cartão removida: ' + x.desc + ' a partir de ' + nomeMesCurto(addMes(x.fim, 1)));
       const py = Object.keys(y.pular || {}), px = Object.keys(x.pular || {});
       px.filter(function (k) { return py.indexOf(k) < 0; }).forEach(function (k) { add('removido', x.desc + ' tirada só de ' + nomeMesCurto(k), k); });
     });
     Object.keys(pa).forEach(function (id) { if (!pb[id]) add('removido', 'Lançamento excluído de ' + nomeCartao(A, pa[id].cartaoId) + ': ' + pa[id].desc + ' ' + brl(pa[id].valor) + parc(pa[id]), pa[id].inicio); });
+    function notasDiff(na, nb, quem, k) {
+      const ia = {}; (na || []).forEach(function (n) { ia[n.id] = n; });
+      const ib = {}; (nb || []).forEach(function (n) { ib[n.id] = n; });
+      Object.keys(ib).forEach(function (id) { if (!ia[id]) add('novo', 'Nota anexada em ' + quem + ': ' + ib[id].nome, k); });
+      Object.keys(ia).forEach(function (id) { if (!ib[id]) add('removido', 'Nota removida de ' + quem + ': ' + ia[id].nome, k); });
+    }
     // meses: contas e entradas de cada mês
     const jaValor = {};
     chavesMeses(B).forEach(function (k) {
@@ -685,6 +692,7 @@
         const x = b[id], y = a[id];
         const dono = x.modeloId || x.refId;
         if (!y) { if (!dono || !modNovo[dono]) add('novo', 'Conta no mês: ' + rot(B, x) + ' ' + brl(valorConta(B, k, x)), k); return; }
+        notasDiff(y.notas, x.notas, rot(B, x) + ' ' + nomeMesCurto(k), k);
         if (!!y.pago !== !!x.pago) add(x.pago ? 'pago' : 'alterado', (x.pago ? 'Pagou ' : 'Desmarcou pagamento: ') + rot(B, x) + ' ' + brl(valorConta(B, k, x)) + (x.pago && x.pagoBanco ? ' · ' + x.pagoBanco : ''), k);
         if (x.tipo !== 'cartao' && r2(y.valor) !== r2(x.valor)) {
           if (!(dono && modValorMudou[dono] && jaValor[dono])) add('alterado', 'Valor de ' + rot(B, x) + ': ' + brl(y.valor) + ' → ' + brl(x.valor) + (dono && modValorMudou[dono] ? ' (e meses seguintes)' : ''), k);

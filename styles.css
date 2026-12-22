@@ -724,3 +724,12 @@ body.com-zoom .modal-fundo { z-index: 95; }
 .conf-ext .ruim { background: var(--bad2); border-color: #ef8b7c; } .conf-ext .ruim b { color: var(--bad); }
 .conf-batem { margin-top: 10px; } .conf-batem summary { cursor: pointer; font-weight: 800; font-size: 13px; padding: 6px 0; }
 @media (max-width: 720px) { .conf-ext b { font-size: 14px; } }
+/* notas fiscais */
+.tag.nota { background: #f3e8ff; color: #6b21a8; cursor: pointer; }
+.notas-conta { margin-top: 10px; justify-content: center; }
+.notas-lista { display: grid; gap: 8px; }
+.nota-linha { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.nota-linha .nome { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nota-linha .sub { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 3px; }
+.nota-prev { display: block; max-width: 100%; max-height: 55vh; margin: 0 auto; border-radius: 10px; border: 1px solid var(--line); }
+a.btn { text-decoration: none; } a.btn:not(.pri) { color: inherit; }

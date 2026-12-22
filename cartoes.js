@@ -42,8 +42,9 @@
       const c = l.c;
       const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
       const resto = !c.fixo && c.pTotal > 1 && l.n < c.pTotal ? '<span>falta ' + App.fmt(FC.restoCompra(c, l.n)) + '</span>' : '';
+      const nt = App.notas ? App.notas.tagHTML('compra', c.id, null, c.notas) : '';
       return '<div class="item clic' + (c.cor ? ' cor-' + c.cor : '') + '" data-act="editarCompra" data-id="' + c.id + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
-        (badge || resto ? '<div class="sub">' + badge + resto + '</div>' : '') + '</div><div class="valor">' + App.fmt(l.v) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
+        (badge || resto || nt ? '<div class="sub">' + badge + nt + resto + '</div>' : '') + '</div><div class="valor">' + App.fmt(l.v) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
     }
     function grupo(tit, arr) {
       if (!arr.length) return '';
@@ -128,7 +129,7 @@
   function linhaGasto(l) {
     const c = l.c;
     const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
-    return '<div class="item sem-data' + (c.cor ? ' cor-' + c.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + (badge ? '<div class="sub">' + badge + '</div>' : '') + '</div><div class="valor">' + App.fmt(l.v) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
+    return '<div class="item sem-data' + (c.cor ? ' cor-' + c.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + ((badge || (c.notas || []).length) ? '<div class="sub">' + badge + (App.notas ? App.notas.tagHTML('compra', c.id, null, c.notas) : '') + '</div>' : '') + '</div><div class="valor">' + App.fmt(l.v) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
   }
   // Gastos anotados numa fatura (para a tela suspensa)
   function gastosFatura(S, cart, k) {
@@ -430,6 +431,7 @@
         }
       });
     } });
+    if (App.notas) corpo += '<div class="linha-btns" style="margin-top:8px">' + App.notas.botaoHTML('compra', c.id, null, c.notas, true) + '</div>';
     App.modal({ titulo: c.desc, corpo: corpo, botoes: botoes });
   };
 })();

@@ -334,6 +334,7 @@
       ev.preventDefault();
       const bt = f.querySelector('button'); bt.disabled = true; bt.textContent = 'Abrindo…';
       const senhaDigitada = f.senha.value;
+      App.notasSenha = senhaDigitada;
       try {
         const S = await App.abrirCofre(senhaDigitada);
         App.cur = FC.hojeKey(); App.tab = 'mes';
@@ -391,6 +392,7 @@
     } else if (ct.tipo === 'fin') tags += '<span class="tag or">financiamento</span>';
     else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
     if (st) tags += '<span class="tag prazo">' + App.textoPrazo(App.diasAte(ct.venc)) + '</span>';
+    if (App.notas) tags += App.notas.tagHTML('conta', ct.id, k, ct.notas);
     return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="abrirConta" data-id="' + ct.id + '">' + App.dataBadge(ct.venc) +
       '<div style="min-width:0"><div class="nome">' + App.esc(FC.rotuloConta(S, k, ct)) + '</div><div class="sub">' + tags + '</div></div>' +
       '<div class="valor">' + App.fmt(v) + (ct.pago ? App.quandoHTML(App.textoPago(ct)) : '') + '</div>' +
@@ -585,6 +587,7 @@
     const st = ct.pago ? '<span class="tag ok">paga em ' + App.dataBR(ct.pagoEm) + (ct.pagoBanco ? ' · ' + App.esc(ct.pagoBanco) : '') + '</span>' : (d != null ? '<span class="tag prazo ' + (FC.urgencia(d) || '') + '">' + App.textoPrazo(d) + '</span>' : '');
     const corpo = '<div class="conf-conta ' + (ct.pago ? '' : FC.urgencia(d)) + '">' + App.dataBadge(ct.venc) +
       '<div><div class="conf-valor">' + App.fmt(v) + '</div><div class="sub">' + st + '</div></div></div>' +
+      (App.notas ? '<div class="linha-btns notas-conta">' + App.notas.botaoHTML('conta', ct.id, k, ct.notas, true) + '</div>' : '') +
       (ct.pago ? '' : '<p class="conf-pergunta">Você já pagou esta conta?</p>');
     const campos = App.camposPagamentoHTML(ct.pago ? ct.pagoEm : App.hojeISO(), ct.pago ? (ct.pagoBanco || '') : (App.ui.ultimoBanco || ''));
     const editar = { txt: ct.tipo === 'cartao' ? '💳 Ver fatura' : '✎ Editar', cls: 'peq', esq: true, acao: function () { setTimeout(function () { App.acts.editarConta(el); }, 30); } };
@@ -790,7 +793,7 @@
 
   // ---------- eventos globais ----------
   // ações permitidas no modo visualização (o resto é bloqueado)
-  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
+  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'notasItem', 'notaBaixar', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
   document.addEventListener('click', function (ev) {
     const el = ev.target.closest('[data-act]');
     if (!el || el.closest('#modal')) return;
