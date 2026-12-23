@@ -225,6 +225,7 @@
       modelos: { entradas: [], contas: [] },
       cartoes: [],
       compras: [],
+      reembolsos: [],
       financiamentos: [],
       meses: {}
     };
@@ -237,6 +238,7 @@
     S.config = S.config && typeof S.config === 'object' ? S.config : {};
     S.modelos.entradas = S.modelos.entradas || [];
     S.modelos.contas = S.modelos.contas || [];
+    S.reembolsos = Array.isArray(S.reembolsos) ? S.reembolsos : [];
     for (const k of Object.keys(S.meses)) {
       const m = S.meses[k];
       m.entradas = m.entradas || []; m.contas = m.contas || []; m.excluidos = m.excluidos || {};
@@ -681,6 +683,24 @@
       Object.keys(ib).forEach(function (id) { if (!ia[id]) add('novo', 'Nota anexada em ' + quem + ': ' + ib[id].nome, k); });
       Object.keys(ia).forEach(function (id) { if (!ib[id]) add('removido', 'Nota removida de ' + quem + ': ' + ia[id].nome, k); });
     }
+    // reembolsos médicos
+    const ra = porId(A.reembolsos || []), rb = porId(B.reembolsos || []);
+    Object.keys(rb).forEach(function (id) {
+      const x = rb[id], y = ra[id];
+      if (!y) { add('novo', 'Reembolso lançado: ' + x.nome + ' ' + brl(x.valor), x.k); return; }
+      const m = [];
+      if (y.nome !== x.nome) m.push('nome ' + y.nome + ' → ' + x.nome);
+      if (r2(y.valor) !== r2(x.valor)) m.push(brl(y.valor) + ' → ' + brl(x.valor));
+      if ((y.pagoEm || '') !== (x.pagoEm || '')) m.push('pago em ' + (x.pagoEm || '—'));
+      if (m.length) add('alterado', 'Reembolso alterado (' + x.nome + '): ' + m.join(', '), x.k);
+      if (!y.solicitadoEm && x.solicitadoEm) add('novo', 'Reembolso solicitado: ' + x.nome + ' ' + brl(x.valor), x.k);
+      if (y.solicitadoEm && !x.solicitadoEm) add('alterado', 'Solicitação de reembolso desfeita: ' + x.nome, x.k);
+      if (!y.recebidoEm && x.recebidoEm) add('pago', 'Reembolso recebido: ' + x.nome + ' ' + brl(x.valorRecebido) + (r2(x.valorRecebido) < r2(x.valor) ? ' de ' + brl(x.valor) : ' (total)'), x.k);
+      if (y.recebidoEm && !x.recebidoEm) add('alterado', 'Recebimento de reembolso desfeito: ' + x.nome, x.k);
+      notasDiff(y.notas, x.notas, 'reembolso ' + x.nome, x.k);
+      notasDiff(y.comprov, x.comprov, 'reembolso ' + x.nome + ' (print)', x.k);
+    });
+    Object.keys(ra).forEach(function (id) { if (!rb[id]) add('removido', 'Reembolso excluído: ' + ra[id].nome + ' ' + brl(ra[id].valor), ra[id].k); });
     // meses: contas e entradas de cada mês
     const jaValor = {};
     chavesMeses(B).forEach(function (k) {

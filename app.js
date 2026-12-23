@@ -481,9 +481,9 @@
   // ---------- ações: navegação ----------
   App.acts.tab = function (el) { App.trocarAba(el.dataset.tab); };
   // celular: 5 abas embaixo; Aluguel, Histórico e Ajustes ficam em "Mais"
-  const MAIS = ['aluguel', 'historico', 'ajustes'];
+  const MAIS = ['reembolsos', 'aluguel', 'historico', 'ajustes'];
   App.acts.mais = function () {
-    const itens = [['aluguel', 'i-casa', 'Aluguel', 'Calculadora e lançamento do aluguel'], ['historico', 'i-hist', 'Histórico', 'Tudo que foi pago, lançado ou alterado'], ['ajustes', 'i-ajuste', 'Ajustes', 'Sincronização, WhatsApp, backup e categorias']];
+    const itens = [['reembolsos', 'i-reemb', 'Reembolsos', 'Consultas, notas e o que já caiu na conta'], ['aluguel', 'i-casa', 'Aluguel', 'Calculadora e lançamento do aluguel'], ['historico', 'i-hist', 'Histórico', 'Tudo que foi pago, lançado ou alterado'], ['ajustes', 'i-ajuste', 'Ajustes', 'Sincronização, WhatsApp, backup e categorias']];
     App.modal({
       titulo: 'Mais', folha: true,
       corpo: '<div class="menu-mais">' + itens.map(function (x) {
@@ -497,6 +497,7 @@
   App.acts.fab = function () {
     if (App.tab === 'cartoes' && App.acts.novoLancamento) return App.acts.novoLancamento();
     if (App.tab === 'fin') return App.acts.novoFin();
+    if (App.tab === 'reembolsos' && App.acts.novoReemb) return App.acts.novoReemb();
     App.modal({
       titulo: 'Adicionar em ' + FC.nomeMes(App.cur), folha: true,
       corpo: '<div class="menu-mais">' +
@@ -793,7 +794,7 @@
 
   // ---------- eventos globais ----------
   // ações permitidas no modo visualização (o resto é bloqueado)
-  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'notasItem', 'notaBaixar', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
+  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'notasItem', 'notaBaixar', 'abrirReemb', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
   document.addEventListener('click', function (ev) {
     const el = ev.target.closest('[data-act]');
     if (!el || el.closest('#modal')) return;

@@ -150,9 +150,13 @@
   function acharDono(ref) {
     const S = App.S; if (!S) return null;
     if (ref.tipo === 'conta') { const m = S.meses[ref.k]; return m ? m.contas.find(function (c) { return c.id === ref.id; }) || null : null; }
+    if (ref.tipo === 'reembolso' || ref.tipo === 'reembComp') return (S.reembolsos || []).find(function (r) { return r.id === ref.id; }) || null;
     return S.compras.find(function (c) { return c.id === ref.id; }) || null;
   }
-  function nomeDono(ref, o) { return ref.tipo === 'conta' ? FC.rotuloConta(App.S, ref.k, o) + ' · ' + FC.nomeMesCurto(ref.k) : o.desc; }
+  // reembolso tem 2 listas: a nota fiscal (notas) e o print do pedido de reembolso (comprov)
+  function campoDe(ref) { return ref.tipo === 'reembComp' ? 'comprov' : 'notas'; }
+  function iconeDe(tipo) { return tipo === 'reembComp' ? '🧾' : '📎'; }
+  function nomeDono(ref, o) { if (ref.tipo === 'reembolso') return o.nome; if (ref.tipo === 'reembComp') return o.nome + ' · reembolso'; return ref.tipo === 'conta' ? FC.rotuloConta(App.S, ref.k, o) + ' · ' + FC.nomeMesCurto(ref.k) : o.desc; }
   function tamTxt(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
 
   // foto grande: reduz para no máximo 2400 px (JPEG). PDF vai como está.
@@ -193,7 +197,7 @@
     const urls = partes.map(function (p, i) { const f = g.files && g.files[nomeP(i)]; return f && f.raw_url; });
     if (urls.some(function (u) { return !u; })) throw new Error('GitHub não devolveu os links');
     const meta = { id: FC.uid(), g: g.id, nome: String(arq.name || 'nota').slice(0, 80), tipo: arq.type || 'application/octet-stream', tam: arq.size, partes: urls, em: App.hojeISO() };
-    App.mudar(function () { const o = acharDono(ref); if (o) o.notas = (o.notas || []).concat([meta]); });
+    App.mudar(function () { const o = acharDono(ref), c = campoDe(ref); if (o) o[c] = (o[c] || []).concat([meta]); });
     return meta;
   }
   async function baixarBytes(meta) {
@@ -210,17 +214,17 @@
     rede: rede, enviarArquivo: enviarArquivo, baixarBytes: baixarBytes, desembrulhar: desembrulhar, garantirChave: garantirChave,
     esquecerChave: function () { chave = null; chaveSalt = null; try { localStorage.removeItem(CHAVE_LOCAL); } catch (e) { /* ignore */ } },
     // etiqueta 📎 no item (toque abre as notas, também no modo visualização)
-    tagHTML: function (tipo, id, k, lst) { const n = (lst || []).length; return n ? '<span class="tag nota" data-act="notasItem"' + attrs(tipo, id, k) + '>📎 ' + n + '</span>' : ''; },
+    tagHTML: function (tipo, id, k, lst) { const n = (lst || []).length; return n ? '<span class="tag nota" data-act="notasItem"' + attrs(tipo, id, k) + '>' + iconeDe(tipo) + ' ' + n + '</span>' : ''; },
     botaoHTML: function (tipo, id, k, lst, longo) {
       const n = (lst || []).length;
       if (!n && App.leitura) return '';
-      return '<button type="button" class="btn peq nota-btn" data-act="notasItem"' + attrs(tipo, id, k) + '>📎 ' + (longo ? 'Notas fiscais' + (n ? ' (' + n + ')' : '') : (n ? n + (n > 1 ? ' notas' : ' nota') : 'Nota')) + '</button>';
+      return '<button type="button" class="btn peq nota-btn" data-act="notasItem"' + attrs(tipo, id, k) + '>' + iconeDe(tipo) + ' ' + (longo ? (tipo === 'reembComp' ? 'Print do reembolso' : 'Notas fiscais') + (n ? ' (' + n + ')' : '') : (n ? n + (n > 1 ? ' notas' : ' nota') : 'Nota')) + '</button>';
     }
   };
   function abrirLista(ref) {
     const o = acharDono(ref); if (!o) { App.toast('Item não encontrado'); return; }
     aberto = ref;
-    const lst = o.notas || [];
+    const lst = o[campoDe(ref)] || [];
     const linhas = lst.map(function (n) {
       return '<div class="nota-linha"><div style="min-width:0"><div class="nome">' + (/^image\//.test(n.tipo) ? '🖼️ ' : '📄 ') + App.esc(n.nome) + '</div>' +
         '<div class="sub"><span class="tag">' + tamTxt(n.tam) + '</span><span class="tag">enviada ' + App.dataCurta(n.em) + '</span></div></div>' +
@@ -228,10 +232,10 @@
         (App.leitura ? '' : '<button type="button" class="btn perigo" data-act="notaRemover" data-nid="' + n.id + '">✕</button>') + '</div>';
     }).join('') || '<div class="vazio">Nenhuma nota anexada</div>';
     App.modal({
-      titulo: '📎 ' + nomeDono(ref, o), folha: true,
+      titulo: iconeDe(ref.tipo) + ' ' + nomeDono(ref, o), folha: true,
       corpo: '<div class="notas-lista">' + linhas + '</div>' +
         (App.leitura ? '' : '<input type="file" id="notaArq" accept="application/pdf,.pdf,image/*" hidden>' +
-          '<div class="linha-btns" style="margin-top:10px"><button type="button" class="btn pri" id="notaAnexar">📎 Anexar nota (PDF ou foto)</button></div>') +
+          '<div class="linha-btns" style="margin-top:10px"><button type="button" class="btn pri" id="notaAnexar">' + (ref.tipo === 'reembComp' ? '🧾 Anexar print (foto ou PDF)' : '📎 Anexar nota (PDF ou foto)') + '</button></div>') +
         '<div id="notaSt" class="ocr-status" hidden></div>',
       aoAbrir: function (f) {
         const b = f.querySelector('#notaAnexar'), arq = f.querySelector('#notaArq'), st = f.querySelector('#notaSt');
@@ -281,7 +285,7 @@
   App.acts.notasItem = function (el, ev) { if (ev) ev.stopPropagation(); abrirLista(refDe(el)); };
   App.acts.notaBaixar = function (el) {
     if (!aberto) return;
-    const o = acharDono(aberto), meta = o && (o.notas || []).find(function (n) { return n.id === el.dataset.nid; });
+    const o = acharDono(aberto), meta = o && (o[campoDe(aberto)] || []).find(function (n) { return n.id === el.dataset.nid; });
     if (!meta) return;
     const st = document.getElementById('notaSt'); if (st) { st.hidden = false; st.className = 'ocr-status'; st.textContent = 'Baixando…'; }
     const ref = aberto;
@@ -290,11 +294,11 @@
   };
   App.acts.notaRemover = function (el) {
     if (!aberto) return;
-    const ref = aberto, o = acharDono(ref), meta = o && (o.notas || []).find(function (n) { return n.id === el.dataset.nid; });
+    const ref = aberto, o = acharDono(ref), meta = o && (o[campoDe(ref)] || []).find(function (n) { return n.id === el.dataset.nid; });
     if (!meta) return;
     App.confirmar('Remover a nota "' + meta.nome + '"? Ela será apagada do GitHub.', function () {
       rede.apagar(meta.g).catch(function () { /* sem internet: o Gist fica órfão, mas a nota sai da lista */ }).then(function () {
-        App.mudar(function () { const d = acharDono(ref); if (d) d.notas = (d.notas || []).filter(function (n) { return n.id !== meta.id; }); });
+        App.mudar(function () { const d = acharDono(ref); if (d) d[campoDe(ref)] = (d[campoDe(ref)] || []).filter(function (n) { return n.id !== meta.id; }); });
         App.toast('Nota removida'); setTimeout(function () { abrirLista(ref); }, 30);
       });
     }, 'Remover');
