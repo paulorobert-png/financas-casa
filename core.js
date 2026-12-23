@@ -384,6 +384,52 @@
     const v = Math.round(valorParcela(c, n) * 100);
     return lancamentos(S, c.cartaoId, k).find(function (l) { return l.c.id !== c.id && Math.round(l.v * 100) === v; }) || null;
   }
+  // ---------- nota fiscal / recibo: valor total e data (texto do PDF ou da foto) ----------
+  function lerNotaFiscal(texto, hojeISO) {
+    const linhas = String(texto || '').replace(/\r/g, '').split('\n').map(function (s) { return s.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+    const reNum = /(?:R\$\s*)?(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})(?!\d)/g;
+    // linhas de impostos, deduções e descontos não são o valor da nota
+    const FORA = /dedu|desconto|tribut|imposto|reten|\bpis\b|cofins|inss|irrf|csll|al[ií]quota|base de c[aá]lculo|cr[eé]dito|aproximad|troco/i;
+    const nums = function (s) { const o = []; let m; reNum.lastIndex = 0; while ((m = reNum.exec(s))) { const v = parseValor(m[1]); if (v != null && v > 0) o.push(v); } return o; };
+    // rótulos do valor, do mais confiável para o menos
+    const ROT = [/valor\s+total\s+d[aoe]s?\s*(nota|servi[cç]os?|nfs|nf\b)/i, /valor\s+l[ií]quido/i, /(total|valor)\s+a\s+pagar/i, /(valor|total)\s+pago/i,
+      /valor\s+total/i, /valor\s+d[oa]s?\s+servi[cç]os?/i, /\btotal\b/i, /\bvalor\b/i];
+    let valor = null;
+    for (const re of ROT) {
+      for (let i = 0; i < linhas.length && valor == null; i++) {
+        const l = linhas[i], m = l.match(re); if (!m) continue;
+        if (FORA.test(l.slice(m.index, m.index + m[0].length + 22))) continue;
+        let v = nums(l.slice(m.index + m[0].length))[0];
+        for (let j = 1; v == null && j <= 2 && i + j < linhas.length; j++) { if (!FORA.test(linhas[i + j])) v = nums(linhas[i + j])[0]; }
+        if (v != null) valor = v;
+      }
+      if (valor != null) break;
+    }
+    const todos = {};
+    linhas.forEach(function (l) { if (!FORA.test(l)) nums(l).forEach(function (v) { todos[v] = 1; }); });
+    let valores = Object.keys(todos).map(Number).sort(function (a, b) { return b - a; });
+    if (valor == null && valores.length) valor = valores[0]; // recibo sem rótulo: o maior valor
+    if (valor != null) valores = [valor].concat(valores.filter(function (v) { return v !== valor; }));
+    // data: emissão > pagamento/atendimento > "data" > a primeira data completa
+    const dataDe = function (s) {
+      const m = s.match(/\b(\d{2})\/(\d{2})\/(\d{4}|\d{2})\b/); if (!m) return null;
+      let aa = +m[3]; if (aa < 100) aa += 2000;
+      const dd = +m[1], mm = +m[2]; if (dd < 1 || dd > 31 || mm < 1 || mm > 12) return null;
+      const iso = aa + '-' + String(mm).padStart(2, '0') + '-' + String(dd).padStart(2, '0');
+      return hojeISO && iso > hojeISO ? null : iso;
+    };
+    let data = null;
+    for (const re of [/emiss[aã]o/i, /data\s+d[oa]\s+(pagamento|atendimento|consulta)|pago\s+em/i, /\bdata\b/i]) {
+      for (let i = 0; i < linhas.length && !data; i++) {
+        const m = linhas[i].match(re); if (!m) continue;
+        data = dataDe(linhas[i].slice(m.index));
+        for (let j = 1; !data && j <= 2 && i + j < linhas.length; j++) data = dataDe(linhas[i + j]);
+      }
+      if (data) break;
+    }
+    for (let i = 0; i < linhas.length && !data; i++) data = dataDe(linhas[i]);
+    return { valor: valor, valores: valores.slice(0, 6), data: data };
+  }
   // ---------- extrato do banco (PDF) ----------
   // linhas = [{ cels: [{ x, t }] }] na ordem da página. Devolve { itens, pagamentos, total, ref, cabecalho }.
   function lerExtrato(linhas, hojeISO) {
@@ -695,7 +741,8 @@
       if (m.length) add('alterado', 'Reembolso alterado (' + x.nome + '): ' + m.join(', '), x.k);
       if (!y.solicitadoEm && x.solicitadoEm) add('novo', 'Reembolso solicitado: ' + x.nome + ' ' + brl(x.valor), x.k);
       if (y.solicitadoEm && !x.solicitadoEm) add('alterado', 'Solicitação de reembolso desfeita: ' + x.nome, x.k);
-      if (!y.recebidoEm && x.recebidoEm) add('pago', 'Reembolso recebido: ' + x.nome + ' ' + brl(x.valorRecebido) + (r2(x.valorRecebido) < r2(x.valor) ? ' de ' + brl(x.valor) : ' (total)'), x.k);
+      if (!y.recebidoEm && x.recebidoEm && !(Number(x.valorRecebido) > 0)) add('alterado', 'Reembolso não aprovado: ' + x.nome + ' ' + brl(x.valor), x.k);
+      else if (!y.recebidoEm && x.recebidoEm) add('pago', 'Reembolso recebido: ' + x.nome + ' ' + brl(x.valorRecebido) + (r2(x.valorRecebido) < r2(x.valor) ? ' de ' + brl(x.valor) : ' (total)'), x.k);
       if (y.recebidoEm && !x.recebidoEm) add('alterado', 'Recebimento de reembolso desfeito: ' + x.nome, x.k);
       notasDiff(y.notas, x.notas, 'reembolso ' + x.nome, x.k);
       notasDiff(y.comprov, x.comprov, 'reembolso ' + x.nome + ' (print)', x.k);
@@ -919,7 +966,7 @@
     acharModeloConta: acharModeloConta, acharModeloEntrada: acharModeloEntrada, acharCartao: acharCartao, acharFin: acharFin,
     finValido: finValido, finNumero: finNumero, finResumo: finResumo, finParcelaDoMes: finParcelaDoMes, marcarParcela: marcarParcela,
     compraEm: compraEm, lancamentos: lancamentos, totalLancamentos: totalLancamentos,
-    valorParcela: valorParcela, totalCompra: totalCompra, restoCompra: restoCompra, duplicadoDe: duplicadoDe, lerExtrato: lerExtrato, conferirExtrato: conferirExtrato,
+    valorParcela: valorParcela, totalCompra: totalCompra, restoCompra: restoCompra, duplicadoDe: duplicadoDe, lerNotaFiscal: lerNotaFiscal, lerExtrato: lerExtrato, conferirExtrato: conferirExtrato,
     valorConta: valorConta, rotuloConta: rotuloConta, grupoConta: grupoConta, nomeEntrada: nomeEntrada,
     preencherMes: preencherMes, garantirMes: garantirMes, reconciliar: reconciliar, propagarValorModelo: propagarValorModelo,
     totaisMes: totaisMes, aluguelLiquido: aluguelLiquido,

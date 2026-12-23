@@ -9,6 +9,9 @@
   function lista() { return App.S.reembolsos || (App.S.reembolsos = []); }
   function achar(id) { return lista().find(function (r) { return r.id === id; }); }
   function etapa(r) { return r.recebidoEm ? 'recebido' : r.solicitadoEm ? 'solicitado' : 'pendente'; }
+  // as 4 fases da tela: pago (a solicitar) → solicitado → reembolsado (total) ou não reembolsado (parte ou nada)
+  function fase(r) { const e = etapa(r); return e === 'pendente' ? 'pago' : e === 'solicitado' ? 'solicitado' : falta(r) > 0.004 ? 'nao' : 'reemb'; }
+  const FASES = [['pago', '💳 Pago · a solicitar', 'Pagamento'], ['solicitado', '📨 Solicitado · aguardando', 'Solicitação'], ['reemb', '✅ Reembolsado', 'Reembolsado'], ['nao', '⚠️ Não reembolsado', 'Não reembolsado']];
   function falta(r) { return r.recebidoEm ? FC.r2((Number(r.valor) || 0) - (Number(r.valorRecebido) || 0)) : 0; }
   function dataPadrao(k) { return k === FC.hojeKey() ? App.hojeISO() : ''; }
   function tagsEtapa(r) {
@@ -16,6 +19,7 @@
     if (e === 'pendente') return '<span class="tag or">a solicitar</span>';
     if (e === 'solicitado') return '<span class="tag blue">solicitado ' + App.dataBR(r.solicitadoEm) + '</span>';
     const f = falta(r);
+    if (!(Number(r.valorRecebido) > 0)) return '<span class="tag bad">não reembolsado · ' + App.dataBR(r.recebidoEm) + '</span>';
     return '<span class="tag ok">caiu ' + App.dataBR(r.recebidoEm) + (f > 0.004 ? ' · ' + App.fmt(r.valorRecebido) : ' · total') + '</span>' +
       (f > 0.004 ? '<span class="tag bad">faltou ' + App.fmt(f) + '</span>' : f < -0.004 ? '<span class="tag blue">veio ' + App.fmt(-f) + ' a mais</span>' : '');
   }
@@ -33,6 +37,14 @@
     return '<div class="secao-tit">' + tit + ' (' + arr.length + ')<span class="dir">' + App.fmt(s) + '</span></div><div class="lista blocos">' + arr.map(function (r) { return bloco(r); }).join('') + '</div>';
   }
 
+  // filtro por fase, com a quantidade de cada uma
+  function filtroHTML(doMes) {
+    const n = function (f) { return doMes.filter(function (r) { return fase(r) === f; }).length; };
+    return '<div class="chips rolar reemb-fases">' + [['', 'Todas', doMes.length]].concat(FASES.map(function (x) { return [x[0], x[2], n(x[0])]; })).map(function (x) {
+      return '<button type="button" class="chip' + ((App.ui.reembFase || '') === x[0] ? ' ativo' : '') + '" data-act="reembFase" data-f="' + x[0] + '">' + x[1] + ' · ' + x[2] + '</button>';
+    }).join('') + '</div>';
+  }
+  App.acts.reembFase = function (el) { App.ui.reembFase = el.dataset.f || ''; App.render(); };
   App.views.reembolsos = function () {
     const k = App.cur;
     const ord = function (a, b) { return (a.pagoEm || a.k) < (b.pagoEm || b.k) ? -1 : 1; };
@@ -45,17 +57,37 @@
     const fora = lista().filter(function (r) { return r.k !== k && !r.recebidoEm; }).sort(ord);
     return '<div class="kpis reemb-kpis">' +
       '<div class="kpi sai"><small>Pago</small><b>' + App.fmt(pago) + '</b><span class="det">' + doMes.length + ' consulta' + (doMes.length === 1 ? '' : 's') + '</span></div>' +
-      '<div class="kpi ent"><small>Reembolsado</small><b class="pos">' + App.fmt(recebido) + '</b><span class="det">' + doMes.filter(function (r) { return r.recebidoEm; }).length + ' recebido(s)</span></div>' +
+      '<div class="kpi ent"><small>Reembolsado</small><b class="pos">' + App.fmt(recebido) + '</b><span class="det">' + doMes.filter(function (r) { return r.recebidoEm && Number(r.valorRecebido) > 0; }).length + ' recebido(s)</span></div>' +
       '<div class="kpi pag"><small>Aguardando</small><b>' + App.fmt(aberto) + '</b><span class="det">' + doMes.filter(function (r) { return !r.recebidoEm; }).length + ' em aberto</span></div>' +
-      '<div class="kpi sob"><small>Não reembolsado</small><b class="' + (perdido ? 'neg' : '') + '">' + App.fmt(perdido) + '</b><span class="det">diferença dos parciais</span></div></div>' +
+      '<div class="kpi sob"><small>Não reembolsado</small><b class="' + (perdido ? 'neg' : '') + '">' + App.fmt(perdido) + '</b><span class="det">o que não voltou</span></div></div>' +
       '<div class="card" style="margin-top:12px"><h3>Reembolsos · ' + FC.nomeMesCurto(k) + ' <span class="cont">' + doMes.length + '</span><span class="dir"><button class="btn pri peq" data-act="novoReemb">+ Reembolso</button></span></h3>' +
-      (doMes.length ? grupo('📝 A solicitar', doMes.filter(function (r) { return etapa(r) === 'pendente'; })) +
-        grupo('⏳ Solicitados', doMes.filter(function (r) { return etapa(r) === 'solicitado'; })) +
-        grupo('✅ Recebidos', doMes.filter(function (r) { return etapa(r) === 'recebido'; })) : '<div class="vazio">Nenhum reembolso em ' + FC.nomeMes(k) + '</div>') + '</div>' +
+      (doMes.length ? filtroHTML(doMes) + FASES.filter(function (x) { return !App.ui.reembFase || App.ui.reembFase === x[0]; }).map(function (x) {
+        return grupo(x[1], doMes.filter(function (r) { return fase(r) === x[0]; }));
+      }).join('') + (App.ui.reembFase && !doMes.some(function (r) { return fase(r) === App.ui.reembFase; }) ? '<div class="vazio">Nada nesta fase</div>' : '')
+        : '<div class="vazio">Nenhum reembolso em ' + FC.nomeMes(k) + '</div>') + '</div>' +
       (fora.length ? '<div class="card" style="margin-top:12px"><h3>Em aberto de outros meses <span class="cont">' + fora.length + '</span><span class="dir"><b class="mono">' + App.fmt(soma(fora, function (r) { return r.valor; })) + '</b></span></h3>' +
         '<div class="lista blocos">' + fora.map(function (r) { return bloco(r, true); }).join('') + '</div></div>' : '');
   };
 
+  // texto da nota: PDF pelo pdf.js (extrato.js), foto pelo leitor de imagem (ocr.js). Tudo no aparelho.
+  function lerTextoArquivo(arq, msg) {
+    if (/pdf$/i.test(arq.type || '') || /\.pdf$/i.test(arq.name || '')) {
+      if (!App.extrato) return Promise.reject(new Error('leitor de PDF indisponível'));
+      return App.extrato.lerLinhas(arq).then(function (L) {
+        const t = L.map(function (l) { return l.cels.map(function (c) { return c.t; }).join(' '); }).join('\n');
+        if (!t.trim()) throw new Error('o PDF é só imagem; tire uma foto da nota');
+        return t;
+      });
+    }
+    if (/^image\//i.test(arq.type || '') && App.ocr) {
+      return App.ocr.lerTexto(arq, function (m) {
+        if (m.status === 'recognizing text') msg('Lendo a nota… ' + Math.round((m.progress || 0) * 100) + '%');
+        else if (/load|initializ/i.test(m.status || '')) msg('Preparando o leitor…');
+      });
+    }
+    return Promise.reject(new Error('formato não suportado'));
+  }
+  App.reembolsos = { lerTextoArquivo: lerTextoArquivo };
   // ---------- lançar ----------
   function enviarAnexo(tipo, r, arq) {
     if (!arq || !App.notas) return;
@@ -68,10 +100,38 @@
     const k = App.cur;
     App.modal({
       titulo: 'Novo reembolso · ' + FC.nomeMesCurto(k),
-      corpo: App.campo('Consulta ou para quem', 'nome', '', 'autofocus placeholder="Ex.: Pediatra Davi"') +
+      corpo: '<label class="campo"><span>Nota fiscal (PDF ou foto)</span><input type="file" name="arqNf" accept="application/pdf,.pdf,image/*"></label>' +
+        '<div id="nfSt" class="ocr-status" hidden></div><div class="chips" id="nfVals"></div>' +
+        App.campo('Consulta ou para quem', 'nome', '', 'autofocus placeholder="Ex.: Pediatra Davi"') +
         '<div class="form-linha">' + App.campoValor('Valor pago', 'valor', '') +
-        '<label class="campo"><span>Data do pagamento</span><input type="date" name="pagoEm" value="' + dataPadrao(k) + '"></label></div>' +
-        '<label class="campo"><span>Nota fiscal (PDF ou foto)</span><input type="file" name="arqNf" accept="application/pdf,.pdf,image/*"></label>',
+        '<label class="campo"><span>Data do pagamento</span><input type="date" name="pagoEm" value="' + dataPadrao(k) + '"></label></div>',
+      aoAbrir: function (f) {
+        const inp = f.querySelector('[name=arqNf]'), st = f.querySelector('#nfSt'), vals = f.querySelector('#nfVals');
+        const val = f.querySelector('[name=valor]'), dt = f.querySelector('[name=pagoEm]');
+        // o que o usuário digitar não é sobrescrito pela leitura da nota
+        dt.dataset.auto = '1';
+        val.addEventListener('input', function () { delete val.dataset.auto; });
+        dt.addEventListener('input', function () { delete dt.dataset.auto; });
+        inp.onchange = function () {
+          const a = inp.files[0]; if (!a) return;
+          st.hidden = false; st.className = 'ocr-status'; st.textContent = 'Lendo a nota…'; vals.innerHTML = '';
+          lerTextoArquivo(a, function (t) { st.textContent = t; }).then(function (txt) {
+            const r = FC.lerNotaFiscal(txt, App.hojeISO());
+            if (r.valor != null && (!val.value.trim() || val.dataset.auto)) { val.value = App.num(r.valor); val.dataset.auto = '1'; }
+            if (r.data && (!dt.value || dt.dataset.auto)) { dt.value = r.data; dt.dataset.auto = '1'; }
+            if (r.valores.length > 1) {
+              vals.innerHTML = r.valores.map(function (v) { return '<button type="button" class="chip' + (v === r.valor ? ' ativo' : '') + '" data-v="' + v + '">' + App.fmt(v) + '</button>'; }).join('');
+              vals.onclick = function (ev) {
+                const b = ev.target.closest('[data-v]'); if (!b) return; ev.preventDefault();
+                val.value = App.num(+b.dataset.v); delete val.dataset.auto;
+                vals.querySelectorAll('.chip').forEach(function (x) { x.classList.toggle('ativo', x === b); });
+              };
+            }
+            st.className = 'ocr-status ' + (r.valor != null ? 'ok' : 'aviso');
+            st.textContent = r.valor != null ? '✓ Lido da nota: confira o valor' + (r.data ? ' e a data' : '') : 'Não achei o valor na nota: digite abaixo';
+          }).catch(function (e) { st.className = 'ocr-status aviso'; st.textContent = 'Não consegui ler a nota (' + e.message + '): digite abaixo'; });
+        };
+      },
       botoes: [{ txt: 'Cancelar' }, { txt: 'Adicionar', cls: 'pri', principal: true, acao: function (d, f) {
         const nome = FC.normNome(d.nome); if (!nome) { App.toast('Informe a consulta ou para quem'); return false; }
         const v = App.lerValor(d.valor, 'valor'); if (v == null) return false;
@@ -95,7 +155,7 @@
       '<div class="reemb-passos">' +
       passo('Pago', true, r.pagoEm ? App.dataCurta(r.pagoEm) : FC.nomeMesCurto(r.k)) +
       passo('Solicitado', !!r.solicitadoEm, r.solicitadoEm ? App.dataCurta(r.solicitadoEm) : '—') +
-      passo('Recebido', !!r.recebidoEm, r.recebidoEm ? App.dataCurta(r.recebidoEm) + (f > 0.004 ? ' · ' + App.fmt(r.valorRecebido) : '') : '—') + '</div>';
+      passo(r.recebidoEm && !(Number(r.valorRecebido) > 0) ? 'Não reembolsado' : 'Recebido', !!r.recebidoEm, r.recebidoEm ? App.dataCurta(r.recebidoEm) + (f > 0.004 && r.valorRecebido > 0 ? ' · ' + App.fmt(r.valorRecebido) : '') : '—') + '</div>';
     if (App.notas) corpo += '<div class="linha-btns notas-conta">' + App.notas.botaoHTML('reembolso', r.id, null, r.notas, true) +
       (r.solicitadoEm || (r.comprov || []).length ? App.notas.botaoHTML('reembComp', r.id, null, r.comprov, true) : '') + '</div>';
     const editar = { txt: '✎ Editar', cls: 'peq', esq: true, acao: function () { setTimeout(function () { editarReemb(r); }, 30); } };
@@ -112,15 +172,16 @@
       } }];
     } else if (e === 'solicitado') {
       corpo += '<p class="conf-pergunta">O reembolso caiu na conta?</p>' +
-        '<div class="seg" id="segRec"><button type="button" class="ativo" data-t="total">Caiu o total</button><button type="button" data-t="parcial">Caiu só uma parte</button></div><input type="hidden" name="tipoRec" value="total">' +
+        '<div class="seg" id="segRec"><button type="button" class="ativo" data-t="total">Caiu o total</button><button type="button" data-t="parcial">Caiu só uma parte</button><button type="button" data-t="nada">Não foi reembolsado</button></div><input type="hidden" name="tipoRec" value="total">' +
         '<div class="form-linha" style="margin-top:10px"><label class="campo"><span>Data em que caiu</span><input type="date" name="recEm" value="' + App.hojeISO() + '"></label>' +
         '<div id="boxRec" hidden>' + App.campoValor('Valor que caiu', 'valorRec', r.valor) + '</div></div>';
       botoes = [editar, { txt: 'Desfazer solicitação', cls: 'perigo grande', acao: function () { App.mudar(function () { delete r.solicitadoEm; }); App.toast(r.nome + ' voltou para A solicitar'); } },
         { txt: '✓ Confirmar reembolso', cls: 'ok grande', principal: true, acao: function (d) {
           let v = r.valor;
           if (d.tipoRec === 'parcial') { v = App.lerValor(d.valorRec, 'valor que caiu'); if (v == null) return false; if (v < 0) { App.toast('Valor inválido'); return false; } }
+          if (d.tipoRec === 'nada') v = 0;
           App.mudar(function () { r.recebidoEm = ISO.test(d.recEm || '') ? d.recEm : App.hojeISO(); r.valorRecebido = v; });
-          App.toast(r.nome + ': reembolso de ' + App.fmt(v) + ' confirmado');
+          App.toast(v > 0 ? r.nome + ': reembolso de ' + App.fmt(v) + ' confirmado' : r.nome + ': marcado como não reembolsado');
         } }];
     } else {
       botoes = [editar, { txt: 'Desfazer recebimento', cls: 'perigo grande', acao: function () { App.mudar(function () { delete r.recebidoEm; delete r.valorRecebido; }); App.toast(r.nome + ' voltou para Solicitados'); } },
