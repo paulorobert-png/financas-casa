@@ -43,12 +43,10 @@
   // A fatura que vence agora é a dos gastos de vencOffset meses atrás (contas do mês M vencem em M+1).
   App.mesGasto = function () { return FC.hojeKey(); };
   App.mesPagando = function () { return FC.addMes(FC.hojeKey(), -((App.S && App.S.vencOffset) || 0)); };
-  // Troca de aba com um mês para cada lado: Cartões abre no mês de gasto (ou em k, ex.: "Ver fatura");
-  // ao sair de Cartões, as outras abas voltam ao mês em que estavam.
+  // Troca de aba mantendo o mês escolhido (pedido do roobertt, 23/12/2026).
+  // Só muda o mês quando a ação pede um mês certo (k), ex.: "Ver fatura" ou ir até uma compra do Dash.
   App.trocarAba = function (para, k) {
-    const de = App.tab;
-    if (de === 'cartoes' && para !== 'cartoes') { App.ui.curCartao = App.cur; if (App.ui.curMes) App.cur = App.ui.curMes; }
-    else if (de !== 'cartoes' && para === 'cartoes') { App.ui.curMes = App.cur; App.cur = k || App.mesGasto(); }
+    if (k) App.cur = k;
     App.tab = para; App.render(); window.scrollTo(0, 0);
   };
 
@@ -69,7 +67,6 @@
     try { App.ui = JSON.parse(localStorage.getItem(CHAVE_UI) || '{}') || {}; } catch (e) { App.ui = {}; }
     if (App.ui.cur) App.cur = App.ui.cur;
     if (App.ui.tab) App.tab = App.ui.tab;
-    if (App.tab === 'cartoes') App.cur = App.mesGasto(); // reabriu em Cartões: volta ao mês de gasto
   };
   App.salvarUI = function () {
     App.ui.cur = App.cur; App.ui.tab = App.tab;
