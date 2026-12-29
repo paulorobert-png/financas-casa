@@ -70,6 +70,10 @@ ok(Object.keys(F.meses).length === 25 && F.cartoes.length === 5 && F.compras.len
 const rot = FC.chavesMeses(F).length && F.meses['2027-01'].contas.map(function (c) { return FC.rotuloConta(F, '2027-01', c); });
 ok(rot.indexOf('CARRO 28/48') >= 0 && rot.indexOf('Emprestimo 13/24') >= 0 && rot.indexOf('Tablet 3/3') >= 0, 'fixture: jan/2027 com CARRO 28/48, Emprestimo 13/24 e Tablet 3/3');
 ok(FC.normalizarEstado({ meses: { '2026-01': {} } }).meses['2026-01'].contas.length === 0, 'normalizarEstado completa um estado mínimo');
+// saneamento não perde campos simples a mais em parcelas/entrada de financiamento nem pagasAntes = 0
+const fz = FC.sanearEstado({ meses: {}, financiamentos: [{ id: 'finteste01', nome: 'X', inicio: '2026-01', parcela: 10, pagasAntes: 0,
+  parcelas: [{ n: 1, venc: '2026-01-10', valor: 10, total: 480, pago: true, pagoEm: '2026-01-09' }], entrada: { valor: 5, pago: true, em: '2026-01-01' } }] }).S.financiamentos[0];
+ok(fz.pagasAntes === 0 && fz.parcelas[0].total === 480 && fz.entrada.em === '2026-01-01', 'saneamento mantém parcelas[].total, entrada.em e pagasAntes 0');
 // importação da planilha (substitui o antigo teste-core.js, que lia o CSV real): CSV sintético pequeno
 const csv = ['janeiro 2027', ',SALARIO SINTETICO,BICO', ' Entrada,5000,500', ',LUZ,AGUA', 'Saida,200,100', ',FALSE,TRUE',
   'fevereiro 2027', ',SALARIO SINTETICO', ' Entrada,5100', ',LUZ', 'Saida,210', ',TRUE'].join('\n');

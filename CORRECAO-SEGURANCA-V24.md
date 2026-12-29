@@ -44,7 +44,7 @@ Os testes rodam contra um GitHub simulado dentro do navegador (interceptação p
 | AIS-FC-14 | Fixture sintética, GitHub simulado, prints só em `%TEMP%` (apagados no fim), código de saída 0/1, hash do `dados.js` antes/depois, testes versionados | `testes/` |
 
 ### Testes (última execução `todos`)
-sintaxe 43 · núcleo 27 · avisos 6 · segurança 34 · sincronização 45 · e2e 120 · exploração 134 — **0 falhas**, `FINAL: OK`, `dados.js` igual.
+sintaxe 43 · núcleo 28 · avisos 6 · segurança 34 · sincronização 45 · e2e 120 · exploração 134 — **0 falhas**, `FINAL: OK`, `dados.js` igual.
 
 ### Limitações
 - A API de Gist não tem gravação condicional: uma gravação simultânea só é detectada depois de gravar (as duas versões ficam guardadas e a tela de conflito abre).
@@ -53,6 +53,13 @@ sintaxe 43 · núcleo 27 · avisos 6 · segurança 34 · sincronização 45 · e
 - Cada aparelho guarda o próprio fone/apikey; o robô do WhatsApp usa os secrets do repositório.
 - `lancar.js` (financas-kiro) grava JSON aberto e não conhece o formato novo.
 - O resto do estado ainda está em texto no Gist secreto.
+- **As versões antigas do Gist continuam no histórico dele** (30 versões em 29/12), com reembolsos, telefone e apikey em texto. Quem tem o ID ainda lê essas versões. Só some com um Gist novo (ID novo) na migração completa, apagando o antigo depois.
+
+### Antes de publicar (29/12/2026)
+- Backup do Gist real: `%USERPROFILE%\Automacoes\financas-backups\gist-2026-12-29184319-015248c5.dpapi` (DPAPI, só este usuário abre), 342.568 bytes, SHA-256 conferido ao abrir; versão `015248c5` no histórico para voltar.
+- Saneamento da v25 aplicado ao backup, só em memória: nenhum campo perdido depois de corrigir `parcelas[].total` e `pagasAntes: 0` (`financas-kiro\conferir-campos.js`).
+- Formato v25 simulado no backup: 8 dos 189 registros do histórico vão para o bloco cifrado (inclui os antigos, sem `r:1`, reconhecidos pelo texto); 0 de 2 nomes de reembolso e nenhum telefone/apikey sobram no texto aberto (`financas-kiro\conferir-formato-v25.js`).
+- Robô do WhatsApp usa os secrets `WA_FONE`/`WA_APIKEY` do repositório: não depende do telefone no Gist. `lancar.js` mantém `reembolsosCifrado` intacto ao gravar.
 - PWA não testado em celular real; PDF.js não testado com PDFs reais de banco.
 
 ### Plano de migração reversível — cifrar o Gist inteiro (não executado)

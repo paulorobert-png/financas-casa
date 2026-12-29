@@ -484,12 +484,13 @@
       const r = extras(f, ['id', 'nome', 'inicio', 'fim', 'dia', 'parcela', 'totalParcelas', 'pagasAntes', 'parcelas', 'entrada'], {});
       r.id = id(f.id, 'financiamento'); r.nome = str(f.nome, 80); r.inicio = mes(f.inicio); r.fim = mes(f.fim); r.dia = int(f.dia || 10, 1, 31); r.parcela = num(f.parcela);
       if (f.totalParcelas) r.totalParcelas = int(f.totalParcelas, 1, 999);
-      if (f.pagasAntes) r.pagasAntes = int(f.pagasAntes, 0, 999);
+      if (f.pagasAntes != null) r.pagasAntes = int(f.pagasAntes, 0, 999);
       if (Array.isArray(f.parcelas)) r.parcelas = lista(f.parcelas, LIMITES.parcelas, 'parcelas').map(function (p) {
         p = objeto(p) || {};
-        return { n: int(p.n, 1, 999), venc: data(p.venc), valor: num(p.valor), pago: !!p.pago, pagoEm: data(p.pagoEm), antecipada: !!p.antecipada };
+        // campos simples a mais (ex.: total) passam adiante, como no resto do estado
+        return extras(p, ['n', 'venc', 'valor', 'pago', 'pagoEm', 'antecipada'], { n: int(p.n, 1, 999), venc: data(p.venc), valor: num(p.valor), pago: !!p.pago, pagoEm: data(p.pagoEm), antecipada: !!p.antecipada });
       });
-      const e = objeto(f.entrada); if (e) r.entrada = { valor: num(e.valor), pago: !!e.pago };
+      const e = objeto(f.entrada); if (e) r.entrada = extras(e, ['valor', 'pago'], { valor: num(e.valor), pago: !!e.pago });
       return r;
     }).filter(Boolean);
     S.meses = {};
@@ -540,7 +541,7 @@
     S.log = lista(obj.log, LIMITES.log, 'histórico').map(function (e) {
       e = objeto(e); if (!e) return null;
       const r = { t: num(e.t, 0, 1e14), tipo: TIPOS_LOG.indexOf(e.tipo) >= 0 ? e.tipo : 'sistema', txt: str(e.txt, 500), k: mes(e.k) };
-      if (e.r) r.r = 1; // registro de reembolso: só vai ao Gist dentro do bloco cifrado
+      if (e.r || /reembolso/i.test(r.txt)) r.r = 1; // registro de reembolso: só vai ao Gist dentro do bloco cifrado
       return r;
     }).filter(Boolean);
     const cfg = objeto(obj.config) || {};

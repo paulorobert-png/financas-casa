@@ -73,8 +73,10 @@
     const c = JSON.parse(JSON.stringify(S));
     if (c.config && c.config.wa) c.config.wa = { auto: c.config.wa.auto !== false, janela: Number.isFinite(+c.config.wa.janela) ? +c.config.wa.janela : 3 };
     // o histórico dos reembolsos (r:1) tem nome e valor: só viaja dentro do bloco cifrado
-    const logR = (c.log || []).filter(function (e) { return e && e.r; });
-    c.log = (c.log || []).filter(function (e) { return !(e && e.r); });
+    // (registros antigos, da v22 a v24, não têm r:1: são reconhecidos pelo texto)
+    const ehReemb = function (e) { return !!e && (e.r || /reembolso/i.test(e.txt || '')); };
+    const logR = (c.log || []).filter(ehReemb).map(function (e) { e.r = 1; return e; });
+    c.log = (c.log || []).filter(function (e) { return !ehReemb(e); });
     const temReemb = Array.isArray(c.reembolsos) && c.reembolsos.length;
     const k = (temReemb || logR.length) && window.App.notas ? await window.App.notas.chaveDe(c.notasCfg) : null;
     if (temReemb && !k) { const e = new Error('Para sincronizar os reembolsos, abra a proteção das notas com a senha'); e.semChave = true; throw e; }

@@ -110,6 +110,8 @@ const { iniciar } = require('./lib/harness.js');
     const txt = G.ler(GID, ARQ);
     ok(txt.indexOf('5500000000000') < 0 && !/"apikey"/.test(txt) && !/"fone"/.test(txt), 'o Gist não guarda telefone nem apikey do WhatsApp');
     ok(await A.ev("App.S.config.wa.fone === '5500000000000'"), 'o telefone continua no aparelho');
+    // registro antigo (v22–v24, sem r:1) também não pode ir aberto
+    await A.ev("App.S.log.push({ t: Date.now() - 864e5, tipo: 'novo', txt: 'Reembolso lançado: ANTIGO SIGILOSO R$ 1,00', k: '2026-11' }); App.salvar(false)");
     // ativa as notas (as duas senhas) e lança um reembolso
     await A.ev("App.tab='reembolsos'; App.cur='2027-01'; App.render(); document.querySelector('[data-act=novoReemb]').click()");
     await A.esperar("/Ativar notas fiscais/.test((document.querySelector('#modal h2')||{}).textContent||'')", 10000);
@@ -119,11 +121,11 @@ const { iniciar } = require('./lib/harness.js');
     ok(await A.esperar(ocioso + " && App.S.reembolsos.length===1", 15000), 'reembolso sincronizado');
     const txt2 = G.ler(GID, ARQ), obj2 = JSON.parse(txt2);
     const valorAberto = /321[,.]00|"valor":321\b/.test(txt2); // (o texto cifrado em base64 pode ter "321" por acaso)
-    const cifOk = txt2.indexOf('CONSULTA SIGILOSA') < 0 && !valorAberto && !obj2.reembolsos && !!obj2.reembolsosCifrado && obj2.reembolsosCifrado.v === 1;
+    const cifOk = txt2.indexOf('CONSULTA SIGILOSA') < 0 && txt2.indexOf('ANTIGO SIGILOSO') < 0 && !valorAberto && !obj2.reembolsos && !!obj2.reembolsosCifrado && obj2.reembolsosCifrado.v === 1;
     ok(cifOk, 'no Gist o reembolso está cifrado (nome e valor ilegíveis)' + (cifOk ? '' : ' ' + JSON.stringify({ nome: txt2.indexOf('CONSULTA SIGILOSA') >= 0, valor: valorAberto, aberto: !!obj2.reembolsos, cif: obj2.reembolsosCifrado ? Object.keys(obj2.reembolsosCifrado).join(',') + ' v=' + obj2.reembolsosCifrado.v : null })));
     await B.ev('void Sync.baixar()');
     ok(await B.esperar("App.S.reembolsos.some(r=>r.nome==='CONSULTA SIGILOSA TESTE')", 20000), 'outro aparelho com a senha principal abre os reembolsos');
-    ok(await B.ev("App.S.log.some(e=>e.r===1 && /CONSULTA SIGILOSA TESTE/.test(e.txt))"), 'o histórico do reembolso chega ao outro aparelho pelo bloco cifrado');
+    ok(await B.ev("App.S.log.some(e=>e.r===1 && /CONSULTA SIGILOSA TESTE/.test(e.txt)) && App.S.log.some(e=>/ANTIGO SIGILOSO/.test(e.txt))"), 'o histórico do reembolso chega ao outro aparelho pelo bloco cifrado');
     ok(!(obj2.log || []).some(function (e) { return e.r || /Reembolso/.test(e.txt); }), 'o histórico aberto do Gist não tem nenhum registro de reembolso');
     const L = await H.novaPagina({ hoje: '2026-12-08T12:00:00' });
     ok(await L.entrar(FX.SENHAS.leitura) && await L.esperar("App.leitura===true && App.S.reembolsos.some(r=>r.nome==='CONSULTA SIGILOSA TESTE')", 20000), 'aparelho com a senha de visualização também abre os reembolsos');
