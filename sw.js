@@ -1,7 +1,7 @@
 /* Service worker: deixa o app abrir sem internet.
    Guarda SÓ arquivos do próprio app, de uma lista fechada (AIS-FC-07). GitHub, CallMeBot, WhatsApp e qualquer
    endereço de fora não são interceptados nem guardados; URL com parâmetro diferente de ?v= também não. */
-const VERSAO = 'financas-casa-v27';
+const VERSAO = 'financas-casa-v28';
 const ESSENCIAIS = ['', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js',
   'historico.js', 'ocr.js', 'extrato.js', 'notas.js', 'reembolsos.js', 'senhas.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'vendor/chartjs/chart.umd.js'];

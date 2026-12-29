@@ -62,7 +62,7 @@ function githubSimulado() {
     Object.keys(v.files).forEach(function (k) {
       files[k] = { filename: k, content: v.files[k], size: v.files[k].length, truncated: false, raw_url: 'https://gist.githubusercontent.com/teste/' + g.id + '/raw/' + v.version + '/' + k };
     });
-    return { id: g.id, public: false, description: g.description, files: files, updated_at: v.em,
+    return { id: g.id, public: false, description: g.description, files: files, updated_at: v.em, owner: { login: 'dono-sintetico' },
       history: g.history.map(function (h) { return { version: h.version, committed_at: h.em }; }) };
   }
   // grava uma versão nova (também usada pelo teste para simular "outro aparelho")
@@ -92,6 +92,11 @@ function githubSimulado() {
     if (u.host !== 'api.github.com') return { status: 404, corpo: '' };
     const auth = (req.headers.Authorization || req.headers.authorization || '');
     const p = u.pathname.split('/').filter(Boolean); // gists, <id>, <versao>
+    // conta dona do token (G.contas[token]; o padrão é a dona do Gist)
+    if (p[0] === 'user' && !p[1] && m === 'GET') {
+      const t = auth.replace(/^Bearer /, '');
+      return G.tokens.indexOf(t) >= 0 ? json(200, { login: (G.contas || {})[t] || 'dono-sintetico' }) : json(401, { message: 'Bad credentials' });
+    }
     if (p[0] !== 'gists') return json(404, { message: 'Not Found' });
     // como no GitHub: token revogado/errado dá 401 até na leitura; sem token, Gist secreto abre pelo ID
     const tokenOk = G.tokens.some(function (t) { return auth === 'Bearer ' + t; });
@@ -104,7 +109,12 @@ function githubSimulado() {
     if (G.antesDeEscrever && (m === 'PATCH' || m === 'POST')) { const f = G.antesDeEscrever; G.antesDeEscrever = null; await f(); }
     const files = {}; Object.keys(body.files || {}).forEach(function (k) { files[k] = body.files[k] == null ? null : body.files[k].content; });
     if (m === 'POST' && !p[1]) { const id = 'g' + crypto.randomBytes(8).toString('hex'); return json(201, gistJson(G.escrever(id, files, body.description))); }
-    if (m === 'PATCH' && p[1]) { if (!gists.has(p[1])) return json(404, { message: 'Not Found' }); return json(200, gistJson(G.escrever(p[1], files))); }
+    if (m === 'PATCH' && p[1]) {
+      const g0 = gists.get(p[1]); if (!g0) return json(404, { message: 'Not Found' });
+      // como no GitHub: mudar só a descrição não cria versão nova no histórico
+      if (!Object.keys(files).length) { if (body.description != null) g0.description = body.description; return json(200, gistJson(g0)); }
+      return json(200, gistJson(G.escrever(p[1], files)));
+    }
     if (m === 'DELETE' && p[1]) { if (!gists.delete(p[1])) return json(404, { message: 'Not Found' }); return { status: 204, corpo: '' }; }
     return json(404, { message: 'Not Found' });
   };

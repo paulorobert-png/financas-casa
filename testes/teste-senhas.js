@@ -42,9 +42,16 @@ const { iniciar } = require('./lib/harness.js');
     ok(/não abre o Gist/.test(await prep(Object.assign({}, base, { token: NOVA.token }))), 'token que o GitHub não aceita é recusado');
     ok(await A.ev('window.Senhas.ultimo === null') && JSON.stringify(remoto().notasCfg) === JSON.stringify(cfgAntes), 'nenhuma tentativa recusada mudou o estado ou o Gist');
 
+    // casos reais de 29/12: o token lê o Gist mas não grava (sem "Gists: Read and write" ou criado em OUTRA conta do GitHub)
+    G.tokens.push(NOVA.token);
+    G.semEscrita = [NOVA.token];
+    ok(/não consegue gravar no Gist \(GitHub 403\)/.test(await prep(Object.assign({}, base, { token: NOVA.token }))), 'token que lê mas não grava é recusado ANTES de gerar o dados.js');
+    G.contas = { [NOVA.token]: 'outra-conta' };
+    ok(/conta "outra-conta".*conta "dono-sintetico"/.test(await prep(Object.assign({}, base, { token: NOVA.token }))), 'token de outra conta: a mensagem diz qual conta criou e qual é a dona do Gist');
+    ok(await A.ev('window.Senhas.ultimo === null') && remoto().notasCfg.p.ct === cfgAntes.p.ct && G.ler(GID, ARQ) === JSON.stringify(remoto()), 'a conferência de gravação não mudou os dados do Gist');
+    G.contas = {}; G.semEscrita = []; // token certo: da conta dona do Gist e com permissão de gravar
+
     // ---------- troca pela tela ----------
-    G.tokens.push(NOVA.token); // token novo criado no GitHub...
-    G.semEscrita = [NOVA.token]; // ...primeiro sem a permissão "Gists: Read and write"
     await A.ev("App.tab='ajustes'; App.render()");
     ok(await A.ev("!!document.querySelector('[data-act=trocarSenhas]')"), 'Ajustes tem "Trocar senhas"');
     await A.ev("document.querySelector('[data-act=trocarSenhas]').click()");
@@ -64,16 +71,8 @@ const { iniciar } = require('./lib/harness.js');
     ok(baixado.length === 1 && fs.readFileSync(path.join(pasta, baixado[0]), 'utf8') === js, 'o arquivo baixado é o dados.js novo (só na pasta temporária do teste)' +
       (baixado.length === 1 ? '' : ' [pasta ' + (fs.existsSync(pasta) ? fs.readdirSync(pasta).join(',') || 'vazia' : 'não existe') + ']'));
     await clicar(A, 'Já salvei');
-    // caso real de 29/12: o token novo lê o Gist mas não tem permissão de gravar
-    ok(await A.esperar("Sync.cfg.tokenRuim===true && Sync.cfg.pendente===true && /403/.test(Sync.msg) && /Gists: Read and write/.test(Sync.msg)", 20000), 'token sem permissão de gravar: 403 com a instrução, e a fila fica guardada');
-    ok(JSON.stringify(remoto().notasCfg) === JSON.stringify(cfgAntes), 'nada foi gravado com o token sem permissão');
-    // publica o dados.js novo, dá a permissão ao token e religa com a senha nova
-    H.srv.trocarDados(js);
-    G.semEscrita = [];
-    await A.ev("App.fecharModal(); App.tab='ajustes'; App.render(); document.querySelector('[data-act=syncSenha]').click()");
-    await A.esperar(modalTit('/Atualizar com a senha/'), 5000);
-    await A.ev('(function(){ const f=document.getElementById("modal"); f.elements.senha.value=' + JSON.stringify(NOVA.p) + '; f.querySelector("button[type=submit]").click(); })()');
     ok(await A.esperar(ocioso, 20000), 'A envia a chave das notas reembrulhada');
+    H.srv.trocarDados(js); // publica o dados.js novo
     const cfgDepois = remoto().notasCfg;
     ok(cfgDepois.salt === cfgAntes.salt && cfgDepois.p.ct !== cfgAntes.p.ct && cfgDepois.l.ct !== cfgAntes.l.ct && cfgDepois.em > 0, 'Gist: mesma chave das notas, embrulhada com as senhas novas');
     ok(await A.ev("Sync.cfg.token === " + JSON.stringify(NOVA.token) + " && !Sync.cfg.tokenRuim"), 'A passa a usar o token novo');
@@ -82,6 +81,15 @@ const { iniciar } = require('./lib/harness.js');
     G.tokens = [NOVA.token];
     await A.ev('void Sync.baixar()');
     ok(await A.esperar(ocioso, 15000), 'A continua sincronizando com o token novo');
+    // se o token perder a permissão de gravar depois: 403 com a instrução, a fila fica guardada e volta ao religar
+    G.semEscrita = [NOVA.token];
+    await A.ev("App.mudar(function(S){ S.compras.push({ id: FC.uid(), cartaoId:'cartaoamz01', desc:'A SEM PERMISSAO', cat:'OUTROS', valor: 3, inicio:'2027-01', pIni:1, pTotal:1 }); })");
+    ok(await A.esperar("Sync.cfg.tokenRuim===true && Sync.cfg.pendente===true && /403/.test(Sync.msg) && /Gists: Read and write/.test(Sync.msg)", 20000) && !remoto().compras.some(function (c) { return c.desc === 'A SEM PERMISSAO'; }), 'token sem permissão de gravar: 403 com a instrução, nada gravado, a fila fica guardada');
+    G.semEscrita = [];
+    await A.ev("App.fecharModal(); App.tab='ajustes'; App.render(); document.querySelector('[data-act=syncSenha]').click()");
+    await A.esperar(modalTit('/Atualizar com a senha/'), 5000);
+    await A.ev('(function(){ const f=document.getElementById("modal"); f.elements.senha.value=' + JSON.stringify(NOVA.p) + '; f.querySelector("button[type=submit]").click(); })()');
+    ok(await A.esperar(ocioso, 20000) && remoto().compras.some(function (c) { return c.desc === 'A SEM PERMISSAO'; }), 'com a permissão de volta, "Atualizar com a senha" envia a fila');
     // B ainda tem o token antigo e lança algo
     await B.ev("App.mudar(function(S){ S.compras.push({ id: FC.uid(), cartaoId:'cartaoamz01', desc:'B DEPOIS DA TROCA', cat:'OUTROS', valor: 7, inicio:'2027-01', pIni:1, pTotal:1 }); })");
     ok(await B.esperar("Sync.cfg.tokenRuim===true && Sync.cfg.pendente===true", 20000), 'B: token antigo recusado; a alteração fica na fila');
@@ -113,5 +121,24 @@ const { iniciar } = require('./lib/harness.js');
     const L = await H.novaPagina({ hoje: '2026-12-08T12:00:00' });
     ok(await L.entrar(NOVA.l) && await L.esperar("App.leitura===true && App.S.reembolsos.some(r=>r.nome==='REEMBOLSO ANTES DA TROCA')", 20000), 'senha de visualização nova abre e lê o reembolso cifrado');
     ok(await L.ev("!document.querySelector('[data-act=trocarSenhas]') && (App.tab='ajustes', App.render(), !document.querySelector('[data-act=trocarSenhas]'))"), 'visualização não oferece "Trocar senhas"');
+
+    // ---------- trocar só o token (as senhas continuam) ----------
+    const TOKEN2 = 'github_pat_tokenSinteticoTerceiro0000000000';
+    G.tokens.push(TOKEN2);
+    await A.ev("App.fecharModal(); App.tab='ajustes'; App.render(); document.querySelector('[data-act=trocarToken]').click()");
+    ok(await A.esperar(modalTit('/Trocar só o token/'), 5000), 'Ajustes tem "Trocar só o token"');
+    await preencher(A, { atual: NOVA.p, token: TOKEN2 });
+    ok(await A.esperar(modalTit('/Salve o dados.js novo/'), 20000), 'preparou o dados.js só com o token novo');
+    const js2 = await A.ev('window.Senhas.ultimo.js');
+    const env1 = JSON.parse(js.slice(js.indexOf('=') + 1, js.lastIndexOf(';'))), env2 = JSON.parse(js2.slice(js2.indexOf('=') + 1, js2.lastIndexOf(';')));
+    ok(env2.ct === env1.ct && env2.salt === env1.salt && JSON.stringify(env2.leitura) === JSON.stringify(env1.leitura) && env2.sync.ct !== env1.sync.ct && js2.indexOf(TOKEN2) < 0, 'só o bloco da sincronização muda; histórico e visualização ficam iguais; token não aparece');
+    await clicar(A, 'Já salvei');
+    H.srv.trocarDados(js2); G.tokens = [TOKEN2];
+    await A.ev('void Sync.baixar()'); // A recebe antes o que B enviou (senão a alteração seguinte vira conflito)
+    ok(await A.esperar(ocioso, 15000), 'A baixa com o token novo');
+    await A.ev("App.mudar(function(S){ S.compras.push({ id: FC.uid(), cartaoId:'cartaoamz01', desc:'A COM TOKEN 3', cat:'OUTROS', valor: 2, inicio:'2027-01', pIni:1, pTotal:1 }); })");
+    ok(await A.esperar(ocioso, 20000) && remoto().compras.some(function (c) { return c.desc === 'A COM TOKEN 3'; }) && await A.ev("Sync.cfg.token === " + JSON.stringify(TOKEN2)), 'A grava com o token novo e a mesma senha');
+    const E = await H.novaPagina({ hoje: '2026-12-08T12:00:00' });
+    ok(await E.entrar(NOVA.p) && await E.esperar("App.S.compras.some(c=>c.desc==='A COM TOKEN 3') && Sync.cfg.token === " + JSON.stringify(TOKEN2), 20000), 'aparelho novo com a mesma senha recebe o token novo');
   });
 })();
