@@ -360,6 +360,17 @@
     window.Sync.cfg = { auto: true };
     App.S = null; App.tab = 'mes'; App.render();
   };
+  // Busca o dados.js mais novo (ex.: depois da troca de senhas) sem recarregar a página. Só aceita o formato conhecido.
+  App.recarregarDados = async function () {
+    try {
+      const r = await fetch('dados.js?v=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) return false;
+      const t = await r.text();
+      const d = JSON.parse(t.slice(t.indexOf('=') + 1, t.lastIndexOf(';')));
+      if (d && d.v === 1 && typeof d.ct === 'string' && typeof d.salt === 'string') { window.DADOS_CRIPT = d; return true; }
+    } catch (e) { /* sem rede: fica o que já está carregado */ }
+    return false;
+  };
   App.conectarComSenha = async function (senha) {
     const cfg = await App.abrirSync(senha);
     if (!cfg || !window.Sync) return false;

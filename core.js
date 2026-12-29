@@ -557,6 +557,7 @@
     if (nc && typeof nc.salt === 'string' && RE_B64.test(nc.salt) && emb(nc.p)) {
       S.notasCfg = { v: 1, salt: nc.salt, p: emb(nc.p) };
       if (emb(nc.l)) S.notasCfg.l = emb(nc.l);
+      if (nc.em) S.notasCfg.em = num(nc.em, 0, 1e14); // quando as senhas foram trocadas (a mais nova vence num conflito)
     }
     return { S: normalizarEstado(S), avisos: avisos };
   }

@@ -24,12 +24,12 @@ function pastaExecucao(nome) {
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.gz': 'application/gzip', '.txt': 'text/plain', '.md': 'text/plain' };
 function servidor(dadosJs) {
-  const estado = { ligado: true, pedidos: [] };
+  const estado = { ligado: true, pedidos: [], dadosJs: dadosJs };
   const srv = http.createServer(function (q, r) {
     const p = decodeURIComponent((q.url || '/').split('?')[0]);
     estado.pedidos.push(p);
     if (!estado.ligado) { q.socket.destroy(); return; }
-    if (p === '/dados.js') { r.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }); r.end(dadosJs); return; }
+    if (p === '/dados.js') { r.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' }); r.end(estado.dadosJs); return; }
     let f = path.resolve(RAIZ, '.' + p);
     if (!f.startsWith(RAIZ + path.sep) && f !== RAIZ) { r.writeHead(403); r.end(); return; }
     if (/[\\/](\.git|testes|ferramentas|node_modules)([\\/]|$)/.test(f.slice(RAIZ.length))) { r.writeHead(404); r.end(); return; }
@@ -44,6 +44,7 @@ function servidor(dadosJs) {
     srv.listen(0, '127.0.0.1', function () {
       ok({ porta: srv.address().port, url: 'http://127.0.0.1:' + srv.address().port + '/', estado: estado,
         desligar: function () { estado.ligado = false; }, ligar: function () { estado.ligado = true; },
+        trocarDados: function (js) { estado.dadosJs = js; }, // simula publicar um dados.js novo
         fechar: function () { return new Promise(function (r) { srv.close(function () { r(); }); if (srv.closeAllConnections) srv.closeAllConnections(); }); } });
     });
   });
@@ -52,7 +53,7 @@ function servidor(dadosJs) {
 // ---------- GitHub simulado ----------
 function githubSimulado() {
   const gists = new Map();
-  const G = { gists: gists, log: [], falhasDeRede: 0, offline: false, antesDeEscrever: null, token: FX.SYNC.token, contador: 0 };
+  const G = { gists: gists, log: [], falhasDeRede: 0, offline: false, antesDeEscrever: null, tokens: [FX.SYNC.token], contador: 0 };
   const sha = function () { return crypto.randomBytes(20).toString('hex'); };
   function snapshot(g) { const f = {}; Object.keys(g.files).forEach(function (k) { f[k] = g.files[k]; }); return f; }
   function gistJson(g, versao) {
@@ -92,8 +93,11 @@ function githubSimulado() {
     const auth = (req.headers.Authorization || req.headers.authorization || '');
     const p = u.pathname.split('/').filter(Boolean); // gists, <id>, <versao>
     if (p[0] !== 'gists') return json(404, { message: 'Not Found' });
+    // como no GitHub: token revogado/errado dá 401 até na leitura; sem token, Gist secreto abre pelo ID
+    const tokenOk = G.tokens.some(function (t) { return auth === 'Bearer ' + t; });
+    if (auth && !tokenOk) return json(401, { message: 'Bad credentials' });
     if (m === 'GET' && p[1]) { const g = gists.get(p[1]); if (!g) return json(404, { message: 'Not Found' }); if (p[2] && !g.history.some(function (h) { return h.version === p[2]; })) return json(404, { message: 'Not Found' }); return json(200, gistJson(g, p[2])); }
-    if (auth !== 'Bearer ' + G.token) return json(401, { message: 'Bad credentials' });
+    if (!tokenOk) return json(401, { message: 'Bad credentials' });
     const body = corpo ? JSON.parse(corpo) : {};
     if (G.antesDeEscrever && (m === 'PATCH' || m === 'POST')) { const f = G.antesDeEscrever; G.antesDeEscrever = null; await f(); }
     const files = {}; Object.keys(body.files || {}).forEach(function (k) { files[k] = body.files[k] == null ? null : body.files[k].content; });
@@ -176,6 +180,9 @@ async function iniciar(nome, opcoes) {
   H.novaPagina = async function (op) {
     op = op || {};
     const ctx = (await H.cdp('Target.createBrowserContext', { disposeOnDetach: true })).browserContextId;
+    // downloads (backup, dados.js novo) caem só na pasta temporária da execução, nunca em Downloads do usuário
+    const baixados = path.join(dir, 'downloads'); fs.mkdirSync(baixados, { recursive: true });
+    await H.cdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: baixados, browserContextId: ctx }).catch(function () {});
     const targetId = (await H.cdp('Target.createTarget', { url: 'about:blank', browserContextId: ctx })).targetId;
     const sid = (await H.cdp('Target.attachToTarget', { targetId: targetId, flatten: true })).sessionId;
     const P = { sid: sid, targetId: targetId, ctx: ctx, erros: [], externos: [], alvos: [], H: H };

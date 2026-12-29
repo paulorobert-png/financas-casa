@@ -44,7 +44,7 @@ Os testes rodam contra um GitHub simulado dentro do navegador (interceptação p
 | AIS-FC-14 | Fixture sintética, GitHub simulado, prints só em `%TEMP%` (apagados no fim), código de saída 0/1, hash do `dados.js` antes/depois, testes versionados | `testes/` |
 
 ### Testes (última execução `todos`)
-sintaxe 43 · núcleo 28 · avisos 6 · segurança 34 · sincronização 45 · e2e 120 · exploração 134 — **0 falhas**, `FINAL: OK`, `dados.js` igual.
+sintaxe 45 · núcleo 28 · avisos 6 · segurança 34 · sincronização 45 · senhas 34 · e2e 120 · exploração 134 (v26) — **0 falhas**, `FINAL: OK`, `dados.js` igual.
 
 ### Limitações
 - A API de Gist não tem gravação condicional: uma gravação simultânea só é detectada depois de gravar (as duas versões ficam guardadas e a tela de conflito abre).
@@ -69,12 +69,16 @@ sintaxe 43 · núcleo 28 · avisos 6 · segurança 34 · sincronização 45 · e
 4. Virada: uma flag faz o app gravar o envelope. Testes sintéticos de 2 aparelhos, leitura (visualização) e robô antes.
 5. Volta: restaurar a versão anotada no passo 1 e desligar a flag.
 
-### Plano de rotação (não executado)
-1. Senhas novas (principal e visualização).
-2. **Antes de trocar:** reembrulhar a chave das notas (`S.notasCfg.p` e `.l`) com as senhas novas, abrindo com a antiga. Sem isso, notas fiscais e reembolsos cifrados ficam ilegíveis (não há recuperação). Precisa de uma função nova no app + teste sintético; ainda não existe.
-3. Regerar `dados.js` com `ferramentas/gerar-dados.js`. Exige a planilha CSV original; sem ela, a alternativa é abrir o `dados.js` atual com a senha antiga e cifrar de novo (precisa de OK, pois decifra dados reais).
-4. Token novo fine-grained só com Gist; o antigo só é revogado depois que o novo funcionar em todos os aparelhos.
-5. Entrar de novo em cada aparelho; atualizar os secrets do repositório se mudarem.
+### Rotação de senhas e token (ferramenta na v26, `senhas.js`)
+Ajustes → **Trocar senhas** (só no modo principal). Tudo no aparelho, as senhas não saem dele:
+1. Confere a senha atual no `dados.js`, abre o histórico e a sincronização, e confere o token novo (opcional) lendo o Gist.
+2. Reembrulha a chave das notas (mesmo salt, mesma chave, `notasCfg.em` com a data) com as senhas novas e confere abrindo de volta. Notas fiscais e reembolsos cifrados continuam abrindo; nada é recifrado.
+3. Gera o `dados.js` novo (mesmo formato do `gerar-dados.js`, PBKDF2 600 mil) e confere: as novas abrem, as antigas não. Não precisa da planilha CSV.
+4. "⬇ Baixar dados.js" e, só depois, "Já salvei": troca a chave das notas no estado (vai ao Gist) e este aparelho passa a usar as senhas/token novos.
+5. Publicar o `dados.js` novo no repositório. Atualizar o `sync.dat` do Kiro com `financas-kiro\recuperar-chave.ps1` (pede a senha nova oculta).
+6. Revogar o token antigo no GitHub. Aparelho com token antigo recebe 401 → faixa "A senha do app mudou" → senha nova → busca o `dados.js` novo, religa e mantém a fila (com conflito se o GitHub mudou). Num conflito, a chave das notas mais nova nunca volta para a antiga.
+7. Os secrets do repositório (`GIST_ID`, `WA_FONE`, `WA_APIKEY`) não mudam.
+Teste: `teste-senhas.js` (34 verificações, 2 aparelhos + 3 aparelhos novos, token revogado).
 
 ### Confirmação
 `dados.js` (SHA-256 `4E97EB…E3FD`), o Gist real, a `main` e a publicação não foram alterados. Nada foi commitado.

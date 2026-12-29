@@ -98,6 +98,26 @@
     const t = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(env.iv) }, k, deB64(env.ct));
     return JSON.parse(new TextDecoder().decode(t));
   }
+  // Troca de senhas: abre a chave das notas com a senha atual e embrulha de novo com as senhas novas.
+  // Mantém o mesmo salt e a mesma chave: notas, reembolsos cifrados e a chave guardada nos aparelhos continuam valendo.
+  async function reembrulhar(senhaAtual, novaP, novaL, cfgObj) {
+    const c = cfgObj || cfg(); if (!c) return null;
+    let bruta = null;
+    for (const w of [c.p, c.l]) {
+      if (!w || bruta) continue;
+      try { bruta = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(w.iv) }, await derivar(senhaAtual, c.salt), deB64(w.ct))); } catch (e) { /* não é esta */ }
+    }
+    if (!bruta) throw new Error('A senha atual não abre a chave das notas');
+    const novo = { v: 1, salt: c.salt, p: await embrulhar(bruta, novaP, c.salt), em: Date.now() };
+    if (novaL) novo.l = await embrulhar(bruta, novaL, c.salt);
+    // confere antes de devolver: as senhas novas abrem a mesma chave
+    for (const par of [[novo.p, novaP], [novo.l, novaL]]) {
+      if (!par[0]) continue;
+      const volta = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(par[0].iv) }, await derivar(par[1], c.salt), deB64(par[0].ct)));
+      if (paraB64(volta) !== paraB64(bruta)) throw new Error('Conferência da chave das notas falhou');
+    }
+    return novo;
+  }
   function chaveDisponivel() {
     const c = cfg(); if (!c) return false;
     if (chave && chaveSalt === c.salt) return true;
@@ -261,7 +281,7 @@
   function refDe(el) { return { tipo: el.dataset.tipo, id: el.dataset.id, k: el.dataset.k || null }; }
   function attrs(tipo, id, k) { return ' data-tipo="' + App.esc(tipo) + '" data-id="' + App.esc(id) + '"' + (k ? ' data-k="' + App.esc(k) + '"' : ''); }
   App.notas = {
-    rede: rede, enviarArquivo: enviarArquivo, baixarBytes: baixarBytes, desembrulhar: desembrulhar, garantirChave: garantirChave,
+    rede: rede, enviarArquivo: enviarArquivo, baixarBytes: baixarBytes, desembrulhar: desembrulhar, reembrulhar: reembrulhar, garantirChave: garantirChave,
     apagarAnexos: apagarAnexos, orfaos: orfaos, chaveDe: chaveDe, cifrarJSON: cifrarJSON, decifrarJSON: decifrarJSON, chaveDisponivel: chaveDisponivel,
     esquecerChave: function () { chave = null; chaveSalt = null; try { localStorage.removeItem(CHAVE_LOCAL); } catch (e) { /* ignore */ } },
     // etiqueta 📎 no item (toque abre as notas, também no modo visualização)

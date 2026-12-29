@@ -1,9 +1,9 @@
 /* Service worker: deixa o app abrir sem internet.
    Guarda SÓ arquivos do próprio app, de uma lista fechada (AIS-FC-07). GitHub, CallMeBot, WhatsApp e qualquer
    endereço de fora não são interceptados nem guardados; URL com parâmetro diferente de ?v= também não. */
-const VERSAO = 'financas-casa-v25';
+const VERSAO = 'financas-casa-v26';
 const ESSENCIAIS = ['', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js',
-  'historico.js', 'ocr.js', 'extrato.js', 'notas.js', 'reembolsos.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  'historico.js', 'ocr.js', 'extrato.js', 'notas.js', 'reembolsos.js', 'senhas.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'vendor/chartjs/chart.umd.js'];
 // grandes: só entram no cache depois do primeiro uso (PDF e foto)
 const SOB_DEMANDA = ['vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js',

@@ -49,7 +49,9 @@
       let det = '';
       try { det = (await r.json()).message || ''; } catch (e) { /* sem corpo */ }
       const msgs = { 401: 'token inválido ou vencido', 403: 'token sem permissão de gist', 404: 'Gist não encontrado (confira o ID e o token)' };
-      throw new Error(msgs[r.status] || ('GitHub ' + r.status + ' ' + det));
+      const er = new Error(msgs[r.status] || ('GitHub ' + r.status + ' ' + det));
+      if (!semToken && (r.status === 401 || r.status === 403)) er.token = true; // token trocado/revogado: religar com a senha
+      throw er;
     }
     return r.status === 204 ? null : r.json();
   }
@@ -196,6 +198,9 @@
       }
       else if (escolha === 'local') {
         App.S.log = unirLog(App.S.log, rem.estado.log);
+        // a chave das notas reembrulhada mais recente (troca de senhas em outro aparelho) nunca volta para a antiga
+        const nl = App.S.notasCfg, nr = rem.estado.notasCfg;
+        if (nr && (!nl || (nl.salt === nr.salt && (nr.em || 0) > (nl.em || 0)))) App.S.notasCfg = nr;
         Sync.cfg.base = rem.versao; Sync.cfg.pendente = true; Sync.cfg.conflito = false; Sync.salvarCfg();
         await Sync.enviar();
       } else Sync.setStatus('erro', 'Conflito: escolha qual versão manter');
@@ -249,6 +254,7 @@
     } catch (e) {
       if (e.semChave) Sync.setStatus('erro', e.message);
       else if (e.rede) { Sync.setStatus('pend', 'Alterações só neste aparelho (sem conexão)'); reagendar(); }
+      else if (e.token) tokenRuim();
       else Sync.setStatus('erro', 'Erro ao enviar: ' + e.message);
     } finally {
       Sync.ocupado = false;
@@ -288,6 +294,7 @@
       depois = function () { return resolverConflito(rem, 'Este aparelho tem alterações que ainda não foram enviadas, e o GitHub recebeu alterações de outro aparelho.'); };
     } catch (e) {
       if (e.rede) Sync.setStatus(Sync.cfg.pendente ? 'pend' : 'erro', Sync.cfg.pendente ? 'Alterações só neste aparelho (sem conexão)' : 'Sem conexão com o GitHub');
+      else if (e.token) tokenRuim();
       else Sync.setStatus('erro', 'Erro ao baixar: ' + e.message);
     } finally {
       Sync.ocupado = false;
@@ -320,8 +327,18 @@
     } finally { lendo = false; }
   };
 
+  // token recusado pelo GitHub (senha/token trocados): as alterações continuam na fila deste aparelho
+  function tokenRuim() {
+    Sync.cancelarTimers();
+    Sync.cfg.tokenRuim = true; Sync.salvarCfg();
+    Sync.setStatus('erro', 'O token mudou. Toque em "Atualizar com a senha" (nada deste aparelho foi perdido)');
+    if (window.App && window.App.S && !window.App.apagando) window.App.render();
+  }
   Sync.conectar = function (token, gistId) {
-    Sync.cfg = { token: token, gistId: gistId, auto: true, viaSenha: true, pendente: false };
+    // mesmo Gist (ex.: religar depois da troca de senha/token): mantém a fila, a revisão e o conflito deste aparelho
+    const ant = Sync.cfg || {}, mesmo = !!ant.gistId && ant.gistId === gistId;
+    Sync.cfg = { token: token, gistId: gistId, auto: mesmo ? ant.auto !== false : true, viaSenha: true, pendente: mesmo ? !!ant.pendente : false };
+    if (mesmo) ['base', 'conflito', 'ultimo', 'remotoEm'].forEach(function (k) { if (ant[k] != null) Sync.cfg[k] = ant[k]; });
     Sync.salvarCfg();
     Sync.setStatus('pend', 'Conectando…');
   };
@@ -376,7 +393,8 @@
         (Sync.configurado()
           ? '<p><span class="tag ok">ligada</span> Tudo o que você fizer aqui vai para o GitHub e aparece nos outros aparelhos.</p><p class="nota" id="syncMsg">' + App.esc(Sync.msg) + ' · último envio/recebimento: ' + ult + '</p>' +
             (c.pendente ? '<p class="nota"><span class="tag or">alterações só neste aparelho</span></p>' : '') +
-            '<div class="linha-btns"><button class="btn pri" data-act="syncAgora">🔄 Sincronizar agora</button><button class="btn perigo" data-act="syncSair">Desligar neste aparelho</button></div>'
+            '<div class="linha-btns">' + (c.tokenRuim ? '<button class="btn pri" data-act="syncSenha">🔑 Atualizar com a senha</button>' : '<button class="btn pri" data-act="syncAgora">🔄 Sincronizar agora</button>') +
+            '<button class="btn perigo" data-act="syncSair">Desligar neste aparelho</button></div>'
           : '<p><span class="tag bad">desligada neste aparelho</span> Digite a senha para ligar.</p><div class="linha-btns"><button class="btn pri" data-act="syncSenha">🔑 Ligar com a senha</button></div>') + recHtml + '</div>';
     }
     return '<div class="card"><h3>Sincronizar PC e celular (GitHub Gist)</h3>' +
@@ -426,10 +444,13 @@
   function pedirSenhaSync() {
     const App = window.App;
     App.modal({
-      titulo: 'Ligar sincronização',
-      corpo: '<p>Digite a senha do app. Este aparelho passa a enviar e receber os dados dos outros.</p><input class="inp" name="senha" type="password" placeholder="Senha" autofocus>',
+      titulo: Sync.cfg.tokenRuim ? 'Atualizar com a senha' : 'Ligar sincronização',
+      corpo: (Sync.cfg.tokenRuim
+        ? '<p>A senha ou o token do app mudou. Digite a senha <b>nova</b>. O que ainda não foi enviado deste aparelho continua guardado e vai depois.</p>'
+        : '<p>Digite a senha do app. Este aparelho passa a enviar e receber os dados dos outros.</p>') + '<input class="inp" name="senha" type="password" placeholder="Senha" autofocus>',
       botoes: [{ txt: 'Agora não' }, { txt: 'Ligar', cls: 'pri', principal: true, acao: function (d) {
-        App.conectarComSenha(d.senha).then(function (ok) {
+        // pega o dados.js mais novo antes (a senha/token podem ter sido trocados em outro aparelho)
+        App.recarregarDados().then(function () { return App.conectarComSenha(d.senha); }).then(function (ok) {
           if (!ok) { App.toast('Sincronização não disponível'); return; }
           App.fecharModal(); App.render(); App.toast('Sincronização ligada');
         }).catch(function () { App.toast('Senha incorreta'); });
@@ -445,7 +466,9 @@
     const r = App.render;
     App.render = function () {
       r();
-      if (App.S && App.tab === 'mes' && Sync.temViaSenha() && !Sync.configurado() && !Sync.cfg.leitura) {
+      if (App.S && App.tab === 'mes' && Sync.temViaSenha() && Sync.cfg.tokenRuim && !Sync.cfg.leitura) {
+        App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">🔑</span><span><b>A senha do app mudou: toque para atualizar com a senha nova</b></span><span class="faixa-seta">›</span></button>');
+      } else if (App.S && App.tab === 'mes' && Sync.temViaSenha() && !Sync.configurado() && !Sync.cfg.leitura) {
         App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">⟳</span><span><b>Ligue a sincronização</b></span><span class="faixa-seta">›</span></button>');
       } else if (App.S && App.tab === 'mes' && Sync.cfg.conflito) {
         App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncAgora"><span class="faixa-ico">⚠</span><span><b>Conflito de sincronização: toque para escolher</b></span><span class="faixa-seta">›</span></button>');

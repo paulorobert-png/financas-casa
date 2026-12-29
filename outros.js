@@ -242,7 +242,7 @@
       '<button class="chip add" data-act="novaCat">+ categoria</button>';
     const nMeses = Object.keys(S.meses).length;
     return '<div class="grade g2">' +
-      '<div class="col-esq">' + window.Sync.html() + window.Avisos.htmlAjustes() +
+      '<div class="col-esq">' + window.Sync.html() + window.Avisos.htmlAjustes() + (window.Senhas ? window.Senhas.htmlAjustes() : '') +
       '<div class="card"><h3>Backup e planilha</h3><div class="linha-btns">' +
       '<button class="btn" data-act="exportarJSON">⬇ Baixar backup (.json)</button><button class="btn" data-act="importarJSON">♻️ Restaurar backup</button>' +
       '<button class="btn" data-act="importarCSV">📄 Importar planilha (CSV)</button>' +
