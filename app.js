@@ -374,6 +374,7 @@
   App.conectarComSenha = async function (senha) {
     const cfg = await App.abrirSync(senha);
     if (!cfg || !window.Sync) return false;
+    App.notasSenha = senha; // a mesma senha abre a chave das notas (Gist cifrado e reembolsos)
     window.Sync.conectar(cfg.token, cfg.gistId);
     await window.Sync.baixar();
     return true;
@@ -853,7 +854,7 @@
 
   // ---------- eventos globais ----------
   // ações permitidas no modo visualização (o resto é bloqueado)
-  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'notasItem', 'notaBaixar', 'abrirReemb', 'reembFase', 'reembDesbloquear', 'syncRecBaixar', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
+  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'notasItem', 'notaBaixar', 'abrirReemb', 'reembFase', 'reembDesbloquear', 'syncRecBaixar', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar', 'syncSenha', 'syncChave'];
   document.addEventListener('click', function (ev) {
     const el = ev.target.closest('[data-act]');
     if (!el || el.closest('#modal')) return;

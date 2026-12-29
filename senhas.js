@@ -110,6 +110,61 @@
     Senhas.ultimo = { js: js, env: env, notasCfg: notasCfg, token: token || null, novaP: d.novaP };
     return Senhas.ultimo;
   };
+  // Mudança para o Gist cifrado (formato 2): cria um Gist NOVO só com o texto cifrado (sem as versões antigas em texto),
+  // confere lendo de volta sem token, e gera o dados.js com o ID novo. O Gist antigo só recebe o aviso de mudança
+  // depois de "Já salvei"; apagar o antigo é um passo à parte.
+  Senhas.prepararMigracao = async function (d) {
+    const D = window.DADOS_CRIPT, Sync = window.Sync;
+    if (!D || !D.sync) throw new Error('Este site não tem a sincronização no dados.js');
+    if (App.leitura) throw new Error('Faça a mudança no aparelho principal, não no de visualização');
+    if (!App.S || !App.S.notasCfg) throw new Error('Ative as notas fiscais antes: a chave delas é a que cifra o Gist');
+    if (Sync.cfg.formato === 2) throw new Error('O Gist já está cifrado');
+    let sync;
+    try { sync = await App.abrirSync(d.atual); } catch (e) { throw new Error('Senha principal incorreta'); }
+    if (!sync || sync.gistId !== Sync.cfg.gistId) throw new Error('Este aparelho não está ligado ao Gist do dados.js: sincronize antes');
+    if (D.leitura) {
+      let lei = null; try { lei = await App.abrirLeitura(d.leitura); } catch (e) { lei = null; }
+      if (!lei) throw new Error('Senha de visualização incorreta');
+    }
+    App.notasSenha = App.notasSenha || d.atual;
+    if (!(await App.notas.chaveDe(App.S.notasCfg))) throw new Error('A senha principal não abre a chave das notas');
+    // tudo sincronizado antes de copiar
+    await Sync.baixar();
+    if (Sync.cfg.pendente || Sync.cfg.conflito || Sync.status !== 'ok') throw new Error('Sincronize antes de mudar (agora: ' + Sync.msg + ')');
+    const texto1 = await Sync.serializar(App.S);
+    const texto2 = await Sync.envelopar(texto1, App.S.notasCfg);
+    const abertos = (App.S.compras || []).map(function (c) { return c.desc; }).concat((App.S.cartoes || []).map(function (c) { return c.nome; }))
+      .filter(function (s) { return s && s.length >= 6; });
+    if (abertos.some(function (s) { return texto2.indexOf(s) >= 0; })) throw new Error('Conferência falhou: há texto aberto no arquivo cifrado');
+    const novo = await Sync.criarGistCifrado(texto2);
+    try {
+      const lido = await Sync.lerGistTexto(novo.id);
+      if (lido !== texto2) throw new Error('O Gist novo não ficou igual ao que foi enviado');
+      const aberto = await Sync.abrirTexto(lido);
+      if (JSON.stringify(aberto) !== JSON.stringify(JSON.parse(texto1))) throw new Error('O Gist novo não abre igual aos dados deste aparelho');
+      const iter = D.iter || 600000;
+      const env = JSON.parse(JSON.stringify(D));
+      env.sync = await cifrar(d.atual, deB64(D.salt), iter, JSON.stringify({ token: sync.token, gistId: novo.id }));
+      if (D.leitura) {
+        const s3 = crypto.getRandomValues(new Uint8Array(16));
+        env.leitura = Object.assign({ salt: paraB64(s3) }, await cifrar(d.leitura, s3, iter, JSON.stringify({ gistId: novo.id, leitura: true })));
+        if (JSON.parse(await decifrar(d.leitura, env.leitura.salt, iter, env.leitura)).gistId !== novo.id) throw new Error('Conferência da visualização falhou');
+      }
+      const volta = JSON.parse(await decifrar(d.atual, env.salt, iter, env.sync));
+      if (volta.gistId !== novo.id || volta.token !== sync.token || env.ct !== D.ct) throw new Error('Conferência do dados.js novo falhou');
+      const js = '/* Histórico da planilha, cifrado (gerado pela mudança para o Gist cifrado em ' + new Date().toISOString().slice(0, 10) + '). Não editar. */\n' +
+        'window.DADOS_CRIPT = ' + JSON.stringify(env) + ';\n';
+      Senhas.ultimo = { js: js, env: env, notasCfg: null, token: null, novaP: d.atual, migracao: { novo: novo.id, versao: novo.versao, antigo: sync.gistId } };
+      return Senhas.ultimo;
+    } catch (e) {
+      try { await Sync.apagarGist(novo.id); } catch (e2) { /* fica um Gist cifrado sem uso */ }
+      throw e;
+    }
+  };
+  Senhas.cancelar = function () {
+    const u = Senhas.ultimo; Senhas.ultimo = null;
+    if (u && u.migracao) window.Sync.apagarGist(u.migracao.novo).catch(function () { /* fica um Gist cifrado sem uso */ });
+  };
   Senhas.baixar = function () {
     const u = Senhas.ultimo; if (!u) return;
     const a = document.createElement('a');
@@ -123,6 +178,15 @@
     window.DADOS_CRIPT = u.env;
     App.notasSenha = u.novaP;
     if (u.token && window.Sync && window.Sync.cfg && window.Sync.cfg.token) { window.Sync.cfg.token = u.token; delete window.Sync.cfg.tokenRuim; window.Sync.salvarCfg(); }
+    if (u.migracao) {
+      const Sync = window.Sync, m = u.migracao;
+      // este aparelho passa para o Gist novo; o que mudou aqui depois de preparar vai no próximo envio
+      Sync.cfg.gistId = m.novo; Sync.cfg.base = m.versao; Sync.cfg.formato = 2; Sync.cfg.pendente = true;
+      ['tokenRuim', 'movido', 'precisaChave', 'remotoEm', 'trocouGist'].forEach(function (k) { delete Sync.cfg[k]; });
+      Sync.salvarCfg();
+      Sync.marcarMudou(m.antigo).then(function () { App.toast('Gist antigo marcado como "mudou de lugar"'); }, function (e) { App.toast('Não consegui marcar o Gist antigo: ' + e.message); });
+      Sync.enviar();
+    }
     Senhas.ultimo = null;
     return true;
   };
@@ -131,7 +195,25 @@
     if (!window.DADOS_CRIPT || App.leitura) return '';
     return '<div class="card"><h3>Trocar senhas e token</h3><p class="nota">Gera um dados.js novo com as senhas novas. Notas fiscais e reembolsos continuam abrindo. ' +
       'Os outros aparelhos pedem a senha nova quando o token antigo for desligado.</p><div class="linha-btns"><button class="btn" data-act="trocarSenhas">🔑 Trocar senhas</button>' +
-      '<button class="btn" data-act="trocarToken">🔁 Trocar só o token</button></div></div>';
+      '<button class="btn" data-act="trocarToken">🔁 Trocar só o token</button>' +
+      (window.Sync && window.Sync.cfg.formato !== 2 && window.DADOS_CRIPT.sync ? '<button class="btn" data-act="migrarGist">🔐 Cifrar o Gist</button>' : '') + '</div>' +
+      (window.Sync && window.Sync.cfg.formato === 2 ? '<p class="nota">🔐 O Gist está cifrado: sem a senha, ninguém lê os dados.</p>' : '') + '</div>';
+  };
+  App.acts.migrarGist = function () {
+    const temL = !!(window.DADOS_CRIPT && window.DADOS_CRIPT.leitura);
+    App.modal({
+      titulo: 'Cifrar o Gist',
+      corpo: '<p class="nota">Cria um Gist novo com os dados cifrados (sem as versões antigas em texto) e gera um dados.js com o endereço novo. ' +
+        'Os outros aparelhos pedem a senha uma vez. As senhas não mudam.</p>' +
+        App.campo('Senha principal', 'atual', '', 'type="password" autocomplete="current-password" autofocus') +
+        (temL ? App.campo('Senha de visualização (da Luana)', 'leitura', '', 'type="password" autocomplete="off"') : '') +
+        '<div id="migSt" class="ocr-status" hidden></div>',
+      botoes: [{ txt: 'Cancelar' }, { txt: 'Preparar', cls: 'pri', principal: true, acao: function (d, f) {
+        const st = f.querySelector('#migSt'); st.hidden = false; st.className = 'ocr-status'; st.textContent = 'Sincronizando, criando e conferindo o Gist novo…';
+        Senhas.prepararMigracao(d).then(function () { App.fecharModal(); passo2(); }).catch(function (e) { st.className = 'ocr-status aviso'; st.textContent = e.message; });
+        return false;
+      } }]
+    });
   };
   App.acts.trocarToken = function () {
     App.modal({
@@ -171,7 +253,7 @@
         '<p><b>2.</b> Depois de salvar, toque em "Já salvei". A chave das notas passa a abrir com as senhas novas e este aparelho já usa as senhas novas.</p>' +
         '<p class="nota">Se cancelar agora, nada muda.</p>',
       botoes: [{ txt: '⬇ Baixar dados.js', esq: true, acao: function () { Senhas.baixar(); return false; } },
-        { txt: 'Cancelar', acao: function () { Senhas.ultimo = null; } },
+        { txt: 'Cancelar', acao: function () { Senhas.cancelar(); } },
         { txt: 'Já salvei', cls: 'pri', principal: true, acao: function () { Senhas.aplicar(); App.toast('Senhas trocadas neste aparelho. Falta publicar o dados.js novo.'); } }]
     });
   }

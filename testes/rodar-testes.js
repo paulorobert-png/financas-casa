@@ -11,9 +11,10 @@ const SUITES = {
   explorar: ['explorar.js'],
   sync: ['teste-sync.js'],
   seguranca: ['teste-seguranca.js'],
-  senhas: ['teste-senhas.js']
+  senhas: ['teste-senhas.js'],
+  migracao: ['teste-migracao.js']
 };
-SUITES.todos = [].concat(SUITES.sintaxe, SUITES.nucleo, SUITES.seguranca, SUITES.sync, SUITES.senhas, SUITES.e2e, SUITES.explorar);
+SUITES.todos = [].concat(SUITES.sintaxe, SUITES.nucleo, SUITES.seguranca, SUITES.sync, SUITES.senhas, SUITES.migracao, SUITES.e2e, SUITES.explorar);
 
 const pedidas = process.argv.slice(2).length ? process.argv.slice(2) : ['todos'];
 const arquivos = [];

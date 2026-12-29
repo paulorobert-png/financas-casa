@@ -62,7 +62,17 @@ sintaxe 45 · núcleo 28 · avisos 6 · segurança 34 · sincronização 45 · s
 - Robô do WhatsApp usa os secrets `WA_FONE`/`WA_APIKEY` do repositório: não depende do telefone no Gist. `lancar.js` mantém `reembolsosCifrado` intacto ao gravar.
 - PWA não testado em celular real; PDF.js não testado com PDFs reais de banco.
 
-### Plano de migração reversível — cifrar o Gist inteiro (não executado)
+### Gist cifrado (formato 2, v29, 29/12/2026)
+Decisões do roobertt: Muse deixa de ler pelo ID (recebe `lancar.ps1 exportar` quando precisar); robô abre com o secret `FC_CHAVE`; Gist antigo apagado no fim.
+- **Formato:** 1ª linha `financas-casa cifrado v2`, depois `{ v: 2, notasCfg, dados: AES-GCM(chave das notas, estado do formato 1) }`. Não é JSON puro: app v28 ou anterior falha ao ler e não grava por cima. `notasCfg` vai aberto porque é o que deixa as senhas abrirem a chave (PBKDF2 600 mil).
+- **O formato segue o Gist:** Gist antigo continua formato 1; o Gist novo é sempre formato 2.
+- **Ajustes → 🔐 Cifrar o Gist** (aparelho principal, senha principal + visualização): sincroniza, cria um Gist NOVO só com o texto cifrado (sem histórico antigo), lê de volta sem token e confere igual, gera o `dados.js` com o ID novo. Cancelar apaga o Gist novo. "Já salvei" passa este aparelho para o novo e troca o conteúdo do antigo pelo aviso `financas-casa mudou de lugar`.
+- **Outros aparelhos:** ao ler o aviso (ou 404 depois de apagado) → faixa "Os dados mudaram de lugar" → senha → `dados.js` mais novo → Gist novo; a fila continua (com fila, conflito; sem fila, só baixa). Visualização usa a senha de visualização. Sem a chave guardada → faixa "Os dados estão cifrados: digite a senha".
+- **Robô:** `ferramentas/lembrete-whatsapp.js` abre o formato 2 com `FC_CHAVE`; `FC_SIMULAR=1` não manda. Sem a chave ou com o aviso de mudança, falha sem mandar nada.
+- **Kiro:** `financas-kiro\configurar-gist-cifrado.ps1` (senha oculta → `sync.dat` + `chave-notas.dat` com DPAPI e cola os secrets `FC_CHAVE`/`GIST_ID`), `lancar.js` lê e grava o formato 2, `apagar-gist-antigo.ps1 [-Apagar]` confere, faz backup da última versão com dados e só então apaga.
+- Testes: `teste-migracao.js` (39), `teste-avisos.js` (14).
+
+### Plano de migração reversível — cifrar o Gist inteiro (substituído pela seção acima)
 1. Backup verificável: baixar a versão atual do Gist, guardar o arquivo cifrado localmente com SHA-256 e anotar o ID da versão no histórico do Gist (permite voltar).
 2. App com leitura dupla: entende o formato atual e o envelope `{ v: 2, iv, ct }` (AES-GCM com a chave das notas). Publicar e esperar todos os aparelhos atualizarem. Ainda grava no formato atual.
 3. Robô e `lancar.js` passam a ler/gravar o envelope (chave via secret / DPAPI).

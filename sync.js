@@ -17,8 +17,13 @@
   const ARQ = 'financas-casa.json';
   const API = 'https://api.github.com';
   const ESPERAS = [5000, 15000, 60000, 300000];
+  // Formato 2 (Gist cifrado inteiro, 29/12/2026): a 1ª linha é texto, para que versões antigas do app (que fazem
+  // JSON.parse direto) falhem ao ler e NUNCA gravem por cima. Depois vem { v: 2, notasCfg, dados: <AES-GCM> }.
+  const PREFIXO2 = 'financas-casa cifrado v2\n';
+  // Conteúdo deixado no Gist antigo depois da mudança: quem ler sabe que precisa religar com a senha.
+  const MARCA_MUDOU = 'financas-casa mudou de lugar\n';
 
-  const Sync = window.Sync = { cfg: {}, status: 'off', msg: 'Sincronização desligada', ocupado: false, geracao: 0 };
+  const Sync = window.Sync = { cfg: {}, status: 'off', msg: 'Sincronização desligada', ocupado: false, geracao: 0, PREFIXO2: PREFIXO2, MARCA_MUDOU: MARCA_MUDOU };
   try { Sync.cfg = JSON.parse(localStorage.getItem(CHAVE) || '{}') || {}; } catch (e) { Sync.cfg = {}; }
   if (Sync.cfg.auto == null) Sync.cfg.auto = true;
   Sync.salvarCfg = function () { if (window.App && window.App.apagando) return; try { localStorage.setItem(CHAVE, JSON.stringify(Sync.cfg)); } catch (e) { /* ignore */ } };
@@ -65,10 +70,40 @@
     if (!f) return { estado: null, versao: v };
     let txt = f.content;
     if (f.truncated && f.raw_url) { try { txt = await (await fetch(f.raw_url, { cache: 'no-store' })).text(); } catch (e) { const er = new Error('sem conexão com o GitHub'); er.rede = true; throw er; } }
-    let obj;
-    try { obj = JSON.parse(txt); } catch (e) { throw new Error('O arquivo no Gist está corrompido'); }
-    return { estado: await Sync.desserializar(obj), versao: v };
+    if (txt.indexOf(MARCA_MUDOU) === 0) { const er = new Error('os dados mudaram para um Gist novo'); er.movido = true; throw er; }
+    let obj, formato = 1;
+    if (txt.indexOf(PREFIXO2) === 0) {
+      formato = 2;
+      let env;
+      try { env = JSON.parse(txt.slice(PREFIXO2.length)); } catch (e) { throw new Error('O arquivo no Gist está corrompido'); }
+      obj = await abrirEnvelope(env);
+    } else {
+      try { obj = JSON.parse(txt); } catch (e) { throw new Error('O arquivo no Gist está corrompido'); }
+    }
+    return { estado: await Sync.desserializar(obj), versao: v, formato: formato };
   }
+  // Abre o formato 2 com a chave das notas (guardada no aparelho ou aberta com a senha desta sessão)
+  async function abrirEnvelope(env) {
+    const App = window.App, FC = window.FC;
+    if (!env || env.v !== 2 || !env.dados) throw new Error('O arquivo no Gist está corrompido');
+    const nc = FC.sanearEstado ? FC.sanearEstado({ meses: {}, notasCfg: env.notasCfg }).S.notasCfg : env.notasCfg;
+    if (!nc) throw new Error('O arquivo no Gist está corrompido');
+    const k = App.notas ? await App.notas.chaveDe(nc) : null;
+    if (!k) { const er = new Error('digite a senha para abrir os dados cifrados'); er.chave = true; er.notasCfg = nc; throw er; }
+    let obj;
+    try { obj = await App.notas.decifrarJSON(k, env.dados); } catch (e) { throw new Error('não consegui abrir os dados cifrados com esta chave'); }
+    if (!obj || typeof obj !== 'object') throw new Error('O arquivo no Gist está corrompido');
+    if (!obj.notasCfg) obj.notasCfg = nc;
+    return obj;
+  }
+  // Fecha o texto do formato 1 (já sem telefone/apikey) num envelope do formato 2
+  Sync.envelopar = async function (texto, notasCfg) {
+    const App = window.App;
+    const k = notasCfg && App.notas ? await App.notas.chaveDe(notasCfg) : null;
+    if (!k) { const e = new Error('Para sincronizar, abra a proteção das notas com a senha'); e.semChave = true; throw e; }
+    const dados = await App.notas.cifrarJSON(k, JSON.parse(texto), notasCfg.salt);
+    return PREFIXO2 + JSON.stringify({ v: 2, notasCfg: notasCfg, dados: dados });
+  };
 
   // ---------- o que vai para o Gist ----------
   // Tira telefone/apikey do WhatsApp (ficam só no aparelho) e cifra os reembolsos com a chave das notas (AIS-FC-05).
@@ -235,7 +270,11 @@
         return;
       }
       App.S.rev = ((rem.estado && rem.estado.rev) || App.S.rev || 0) + 1;
-      const conteudo = await Sync.serializar(App.S);
+      let conteudo = await Sync.serializar(App.S);
+      // o formato segue o Gist: Gist cifrado (formato 2) continua cifrado
+      const formato = rem.formato || Sync.cfg.formato || 1;
+      if (formato === 2) conteudo = await Sync.envelopar(conteudo, App.S.notasCfg);
+      Sync.cfg.formato = formato;
       const g = await api('PATCH', '/gists/' + encodeURIComponent(Sync.cfg.gistId), { files: { [ARQ]: { content: conteudo } } });
       const hist = (g && g.history) || [];
       const nova = hist[0] && hist[0].version, anterior = hist[1] && hist[1].version;
@@ -253,9 +292,10 @@
       if (Sync.geracao === gen) { Sync.cfg.pendente = false; Sync.salvarCfg(); Sync.setStatus('ok', 'Sincronizado ' + hora()); }
       else { Sync.salvarCfg(); reagendar(); } // mudou de novo durante o envio
     } catch (e) {
-      if (e.semChave) Sync.setStatus('erro', e.message);
+      if (e.semChave || e.chave) precisaChave(e);
       else if (e.rede) { Sync.setStatus('pend', 'Alterações só neste aparelho (sem conexão)'); reagendar(); }
       else if (e.token) tokenRuim(e);
+      else if (e.movido || (e.status === 404 && Sync.temViaSenha())) mudouDeLugar();
       else Sync.setStatus('erro', 'Erro ao enviar: ' + e.message);
     } finally {
       Sync.ocupado = false;
@@ -272,8 +312,17 @@
     try {
       Sync.setStatus('pend', 'Verificando GitHub…');
       const rem = await lerRemoto();
+      if (rem.formato) Sync.cfg.formato = rem.formato;
       if (!rem.estado) { if (App.S) { Sync.cfg.pendente = true; Sync.salvarCfg(); depois = Sync.enviar; } return; }
-      if (forcar || !App.S) { aplicarRemoto(rem); return; }
+      if (forcar || !App.S) { delete Sync.cfg.trocouGist; aplicarRemoto(rem); return; }
+      // religou num Gist novo (os dados mudaram de lugar): sem nada a enviar, baixa; com alterações na fila, conflito
+      if (Sync.cfg.trocouGist) {
+        delete Sync.cfg.trocouGist;
+        if (!Sync.cfg.pendente) { aplicarRemoto(rem, 'Dados baixados do Gist novo ' + hora()); return; }
+        Sync.cfg.base = null; Sync.salvarCfg(); Sync.ocupado = false;
+        depois = function () { return resolverConflito(rem, 'Este aparelho tem alterações que ainda não foram enviadas, e os dados mudaram para o Gist novo.'); };
+        return;
+      }
       // aparelho vindo da v24 (sem revisão guardada): decide uma única vez pela igualdade dos carimbos antigos
       if (!Sync.cfg.base) {
         const antigo = Sync.cfg.remotoEm;
@@ -296,6 +345,8 @@
     } catch (e) {
       if (e.rede) Sync.setStatus(Sync.cfg.pendente ? 'pend' : 'erro', Sync.cfg.pendente ? 'Alterações só neste aparelho (sem conexão)' : 'Sem conexão com o GitHub');
       else if (e.token) tokenRuim(e);
+      else if (e.chave) precisaChave(e);
+      else if (e.movido || (e.status === 404 && Sync.temViaSenha())) mudouDeLugar();
       else Sync.setStatus('erro', 'Erro ao baixar: ' + e.message);
     } finally {
       Sync.ocupado = false;
@@ -317,15 +368,42 @@
       Sync.setStatus('pend', 'Atualizando…');
       const rem = await lerRemoto(null, true);
       if (!rem.estado) throw new Error('sem dados');
+      delete Sync.cfg.precisaChave;
       if (rem.estado.config) delete rem.estado.config.wa; // telefone e chave do WhatsApp não ficam no aparelho de visualização
       if (forcar || !App.S || rem.versao !== Sync.cfg.base) { Sync.cfg.base = rem.versao; App.substituirEstado(rem.estado, false); }
       Sync.cfg.ultimo = Date.now(); Sync.salvarCfg();
       Sync.setStatus('ok', 'Atualizado ' + hora());
       return true;
     } catch (e) {
-      Sync.setStatus('erro', 'Não consegui atualizar: ' + e.message);
+      if (e.chave) precisaChave(e);
+      else if (e.movido || e.status === 404) mudouDeLugar();
+      else Sync.setStatus('erro', 'Não consegui atualizar: ' + e.message);
       return false;
     } finally { lendo = false; }
+  };
+
+  // Gist antigo com o aviso de mudança (ou apagado): religar com a senha pega o ID novo no dados.js mais novo.
+  // Nada deste aparelho é apagado: a fila continua e vai para o Gist novo (com conflito, se precisar).
+  function mudouDeLugar() {
+    Sync.cancelarTimers();
+    Sync.cfg.movido = true; Sync.salvarCfg();
+    Sync.setStatus('erro', 'Os dados mudaram de lugar (Gist novo, cifrado). Toque em "Atualizar com a senha" (nada deste aparelho foi perdido)');
+    if (window.App && window.App.S && !window.App.apagando) window.App.render();
+  }
+  // Gist cifrado sem a chave neste aparelho (ex.: depois de recarregar): pede a senha uma vez
+  function precisaChave(e) {
+    Sync.cancelarTimers();
+    Sync.cfg.precisaChave = true; Sync.salvarCfg();
+    Sync.setStatus('erro', 'Digite a senha para abrir os dados cifrados (nada deste aparelho foi perdido)');
+    if (window.App && window.App.S && !window.App.apagando) window.App.render();
+  }
+  Sync.abrirChave = function () {
+    const App = window.App;
+    return App.notas.garantirChave().then(function (k) {
+      if (!k) return false;
+      delete Sync.cfg.precisaChave; Sync.salvarCfg();
+      return (Sync.cfg.leitura ? Sync.baixarLeitura(true) : Sync.baixar()).then(function () { App.render(); return true; });
+    });
   };
 
   // token recusado pelo GitHub (senha/token trocados): as alterações continuam na fila deste aparelho
@@ -340,11 +418,34 @@
   Sync.conectar = function (token, gistId) {
     // mesmo Gist (ex.: religar depois da troca de senha/token): mantém a fila, a revisão e o conflito deste aparelho
     const ant = Sync.cfg || {}, mesmo = !!ant.gistId && ant.gistId === gistId;
-    Sync.cfg = { token: token, gistId: gistId, auto: mesmo ? ant.auto !== false : true, viaSenha: true, pendente: mesmo ? !!ant.pendente : false };
-    if (mesmo) ['base', 'conflito', 'ultimo', 'remotoEm'].forEach(function (k) { if (ant[k] != null) Sync.cfg[k] = ant[k]; });
+    // Gist novo depois da mudança: a fila e o conflito deste aparelho continuam; a revisão é a do Gist novo (decidida ao baixar)
+    const mudou = !mesmo && !!ant.gistId && !!ant.movido;
+    Sync.cfg = { token: token, gistId: gistId, auto: (mesmo || mudou) ? ant.auto !== false : true, viaSenha: true, pendente: (mesmo || mudou) ? !!ant.pendente : false };
+    if (mesmo) ['base', 'conflito', 'ultimo', 'remotoEm', 'formato'].forEach(function (k) { if (ant[k] != null) Sync.cfg[k] = ant[k]; });
+    if (mudou) { Sync.cfg.trocouGist = true; if (ant.conflito) Sync.cfg.conflito = true; }
     Sync.salvarCfg();
     Sync.setStatus('pend', 'Conectando…');
   };
+  // ---------- mudança para o Gist cifrado (usado por senhas.js) ----------
+  Sync.criarGistCifrado = async function (texto) {
+    const g = await api('POST', '/gists', { description: 'Finanças Casa (dados do app, cifrado)', public: false, files: { [ARQ]: { content: texto } } });
+    return { id: g.id, versao: g.history && g.history[0] && g.history[0].version };
+  };
+  // lê o texto do arquivo SEM token, como qualquer aparelho (confere o que o Gist novo de fato guarda)
+  Sync.lerGistTexto = async function (gistId) {
+    const g = await api('GET', '/gists/' + encodeURIComponent(gistId), null, true);
+    const f = g.files && g.files[ARQ]; if (!f) return null;
+    return f.truncated && f.raw_url ? (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
+  };
+  Sync.abrirTexto = function (txt) {
+    if (typeof txt !== 'string' || txt.indexOf(PREFIXO2) !== 0) return Promise.reject(new Error('o Gist novo não está cifrado'));
+    return abrirEnvelope(JSON.parse(txt.slice(PREFIXO2.length)));
+  };
+  // troca o conteúdo do Gist antigo pelo aviso de mudança (versões antigas do app falham ao ler e não gravam)
+  Sync.marcarMudou = function (gistIdAntigo) {
+    return api('PATCH', '/gists/' + encodeURIComponent(gistIdAntigo), { files: { [ARQ]: { content: MARCA_MUDOU + 'Os dados deste app foram para um Gist novo, cifrado. Abra o app e digite a senha.\n' } } });
+  };
+  Sync.apagarGist = function (id) { return api('DELETE', '/gists/' + encodeURIComponent(id)); };
   Sync.criarGist = async function () {
     const App = window.App;
     App.S.rev = 1;
@@ -396,7 +497,8 @@
         (Sync.configurado()
           ? '<p><span class="tag ok">ligada</span> Tudo o que você fizer aqui vai para o GitHub e aparece nos outros aparelhos.</p><p class="nota" id="syncMsg">' + App.esc(Sync.msg) + ' · último envio/recebimento: ' + ult + '</p>' +
             (c.pendente ? '<p class="nota"><span class="tag or">alterações só neste aparelho</span></p>' : '') +
-            '<div class="linha-btns">' + (c.tokenRuim ? '<button class="btn pri" data-act="syncSenha">🔑 Atualizar com a senha</button>' : '<button class="btn pri" data-act="syncAgora">🔄 Sincronizar agora</button>') +
+            '<div class="linha-btns">' + (c.precisaChave ? '<button class="btn pri" data-act="syncChave">🔒 Abrir com a senha</button>'
+              : (c.tokenRuim || c.movido) ? '<button class="btn pri" data-act="syncSenha">🔑 Atualizar com a senha</button>' : '<button class="btn pri" data-act="syncAgora">🔄 Sincronizar agora</button>') +
             '<button class="btn perigo" data-act="syncSair">Desligar neste aparelho</button></div>'
           : '<p><span class="tag bad">desligada neste aparelho</span> Digite a senha para ligar.</p><div class="linha-btns"><button class="btn pri" data-act="syncSenha">🔑 Ligar com a senha</button></div>') + recHtml + '</div>';
     }
@@ -444,11 +546,30 @@
     App.acts.syncRecBaixar = function () { Sync.baixarRecuperacao(); };
     App.acts.syncRecLimpar = function () { App.confirmar('Descartar a cópia guardada do conflito?', function () { Sync.limparRecuperacao(); App.render(); }, 'Descartar'); };
   }
+  // modo visualização depois da mudança de Gist: a senha de visualização abre o ID novo no dados.js mais novo
+  function pedirSenhaLeitura() {
+    const App = window.App;
+    App.modal({
+      titulo: 'Atualizar com a senha',
+      corpo: '<p>Os dados mudaram de lugar. Digite a senha de visualização.</p><input class="inp" name="senha" type="password" placeholder="Senha" autofocus>',
+      botoes: [{ txt: 'Agora não' }, { txt: 'Abrir', cls: 'pri', principal: true, acao: function (d) {
+        App.recarregarDados().then(function () { return App.abrirLeitura(d.senha); }).then(function (cfg) {
+          if (!cfg) { App.toast('Visualização não disponível'); return; }
+          App.notasSenha = d.senha;
+          Sync.conectarLeitura(cfg.gistId);
+          return Sync.baixarLeitura(true).then(function (ok) { App.fecharModal(); App.render(); App.toast(ok ? 'Senha certa: atualizado' : 'Senha certa, mas: ' + Sync.msg); });
+        }).catch(function () { App.toast('Senha incorreta'); });
+        return false;
+      } }]
+    });
+  }
   function pedirSenhaSync() {
     const App = window.App;
     App.modal({
-      titulo: Sync.cfg.tokenRuim ? 'Atualizar com a senha' : 'Ligar sincronização',
-      corpo: (Sync.cfg.tokenRuim
+      titulo: (Sync.cfg.tokenRuim || Sync.cfg.movido) ? 'Atualizar com a senha' : 'Ligar sincronização',
+      corpo: (Sync.cfg.movido
+        ? '<p>Os dados mudaram para um Gist novo, cifrado. Digite a senha principal. O que ainda não foi enviado deste aparelho continua guardado e vai depois.</p>'
+        : Sync.cfg.tokenRuim
         ? '<p>A senha ou o token do app mudou. Digite a senha <b>nova</b>. O que ainda não foi enviado deste aparelho continua guardado e vai depois.</p>'
         : '<p>Digite a senha do app. Este aparelho passa a enviar e receber os dados dos outros.</p>') + '<input class="inp" name="senha" type="password" placeholder="Senha" autofocus>',
       botoes: [{ txt: 'Agora não' }, { txt: 'Ligar', cls: 'pri', principal: true, acao: function (d) {
@@ -466,12 +587,17 @@
   Sync.ligarAcoes = function () {
     depoisDeIniciar();
     const App = window.App;
-    App.acts.syncSenha = pedirSenhaSync;
+    App.acts.syncSenha = function () { if (Sync.cfg.leitura) pedirSenhaLeitura(); else pedirSenhaSync(); };
+    App.acts.syncChave = function () { Sync.abrirChave(); };
     App.acts.syncAgora = function () { Sync.baixar().then(function () { App.render(); }); };
     const r = App.render;
     App.render = function () {
       r();
-      if (App.S && App.tab === 'mes' && Sync.temViaSenha() && Sync.cfg.tokenRuim && !Sync.cfg.leitura) {
+      if (App.S && App.tab === 'mes' && Sync.cfg.precisaChave) {
+        App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncChave"><span class="faixa-ico">🔒</span><span><b>Os dados estão cifrados: toque e digite a senha para abrir</b></span><span class="faixa-seta">›</span></button>');
+      } else if (App.S && App.tab === 'mes' && Sync.cfg.movido && (Sync.cfg.leitura || Sync.temViaSenha())) {
+        App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">🔑</span><span><b>Os dados mudaram de lugar: toque e digite a senha' + (Sync.cfg.leitura ? ' de visualização' : '') + '</b></span><span class="faixa-seta">›</span></button>');
+      } else if (App.S && App.tab === 'mes' && Sync.temViaSenha() && Sync.cfg.tokenRuim && !Sync.cfg.leitura) {
         App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">🔑</span><span><b>A senha do app mudou: toque para atualizar com a senha nova</b></span><span class="faixa-seta">›</span></button>');
       } else if (App.S && App.tab === 'mes' && Sync.temViaSenha() && !Sync.configurado() && !Sync.cfg.leitura) {
         App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">⟳</span><span><b>Ligue a sincronização</b></span><span class="faixa-seta">›</span></button>');

@@ -31,4 +31,5 @@ jobs:
           GIST_ID: ${{ secrets.GIST_ID }}
           WA_FONE: ${{ secrets.WA_FONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
+          FC_CHAVE: ${{ secrets.FC_CHAVE }}
         run: node ferramentas/lembrete-whatsapp.js
