@@ -384,6 +384,181 @@
     const v = Math.round(valorParcela(c, n) * 100);
     return lancamentos(S, c.cartaoId, k).find(function (l) { return l.c.id !== c.id && Math.round(l.v * 100) === v; }) || null;
   }
+  // ---------- saneamento do estado vindo de fora (backup importado, Gist) — AIS-FC-09 ----------
+  // Confere tipos, limites, datas, meses, IDs, URLs e MIME types dos campos que o app usa. Campos desconhecidos só
+  // são mantidos se forem simples (texto curto, número, booleano), para não perder dado de versões futuras.
+  // IDs fora do padrão viram um ID interno novo, igual em todas as referências (mesmo texto → mesmo ID novo).
+  const RE_ID = /^[A-Za-z0-9_-]{1,64}$/, RE_DATA = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, RE_MES = /^\d{4}-(0[1-9]|1[0-2])$/;
+  const RE_B64 = /^[A-Za-z0-9+/=]+$/, RE_URL_ANEXO = /^https:\/\/gist\.githubusercontent\.com\/[A-Za-z0-9_.\-/]+$/;
+  const MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif', 'application/octet-stream'];
+  const CORES_OK = ['vermelho', 'laranja', 'amarelo', 'verde', 'azul', 'roxo', 'rosa', 'cinza'];
+  const TIPOS_LOG = ['pago', 'novo', 'cartao', 'alterado', 'removido', 'sistema'];
+  const LIMITES = { meses: 600, contas: 500, entradas: 200, compras: 20000, log: 50000, categorias: 200, anexos: 50, partes: 20, cartoes: 100, fins: 100, parcelas: 600, reembolsos: 5000, modelos: 1000 };
+  function sanearEstado(obj) {
+    const avisos = [];
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('backup inválido: não é um objeto');
+    const hashId = function (s) {
+      let a = 0x811c9dc5, b = 0x01000193; const t = String(s);
+      for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193) >>> 0; b = Math.imul(b ^ c, 0x85ebca6b) >>> 0; }
+      return 'r' + a.toString(36) + b.toString(36);
+    };
+    const id = function (v, onde) {
+      if (typeof v === 'string' && RE_ID.test(v)) return v;
+      if (v == null || v === '') { avisos.push('ID vazio em ' + onde); return uid(); }
+      avisos.push('ID fora do padrão em ' + onde); return hashId(v);
+    };
+    const ref = function (v) { return v == null || v === '' ? null : (typeof v === 'string' && RE_ID.test(v) ? v : hashId(v)); };
+    const str = function (v, max) { if (v == null) return ''; return String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').slice(0, max || 200); };
+    const num = function (v, min, max) { const n = Number(v); if (!isFinite(n)) return 0; return Math.min(max == null ? 1e9 : max, Math.max(min == null ? -1e9 : min, n)); };
+    const int = function (v, min, max) { return Math.round(num(v, min, max)); };
+    const data = function (v) { return typeof v === 'string' && RE_DATA.test(v.slice(0, 10)) ? v.slice(0, 10) : null; };
+    const mes = function (v) { return typeof v === 'string' && RE_MES.test(v) ? v : null; };
+    const lista = function (v, max, onde) { if (!Array.isArray(v)) return []; if (v.length > max) { avisos.push(onde + ': cortado em ' + max); return v.slice(0, max); } return v; };
+    const objeto = function (v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : null; };
+    // campos desconhecidos: só simples e curtos
+    function extras(o, conhecidos, dest) {
+      Object.keys(o).forEach(function (k) {
+        if (conhecidos.indexOf(k) >= 0 || !/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(k) || k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+        const v = o[k];
+        if (typeof v === 'number' && isFinite(v)) dest[k] = v;
+        else if (typeof v === 'boolean') dest[k] = v;
+        else if (typeof v === 'string' && v.length <= 500) dest[k] = str(v, 500);
+        else if (v !== null && v !== undefined) avisos.push('campo ignorado: ' + k);
+      });
+      return dest;
+    }
+    function anexos(v, onde) {
+      return lista(v, LIMITES.anexos, onde).map(function (a) {
+        a = objeto(a); if (!a) return null;
+        if (typeof a.g !== 'string' || !/^[A-Za-z0-9]{1,64}$/.test(a.g)) { avisos.push('anexo sem Gist válido em ' + onde); return null; }
+        const partes = lista(a.partes, LIMITES.partes, onde).filter(function (u) { return typeof u === 'string' && RE_URL_ANEXO.test(u); });
+        if (!partes.length || partes.length !== (a.partes || []).length) { avisos.push('anexo com link inválido em ' + onde); return null; }
+        const r = { id: id(a.id, onde), g: a.g, nome: str(a.nome, 120) || 'nota', tipo: MIMES.indexOf(a.tipo) >= 0 ? a.tipo : 'application/octet-stream', tam: int(a.tam, 0, 64 * 1024 * 1024), partes: partes, em: data(a.em) };
+        if (a.removerPendente) r.removerPendente = true;
+        return r;
+      }).filter(Boolean);
+    }
+    function mapaBool(v, chaveOk) { const o = {}; const m = objeto(v); if (m) Object.keys(m).forEach(function (k) { const k2 = chaveOk(k); if (k2 && m[k]) o[k2] = true; }); return o; }
+    const S = {};
+    S.versao = int(obj.versao == null ? 1 : obj.versao, 0, 1000);
+    S.atualizadoEm = num(obj.atualizadoEm, 0, 1e14);
+    if (obj.rev != null) S.rev = int(obj.rev, 0, 1e12);
+    S.vencOffset = int(obj.vencOffset, -12, 12);
+    S.categorias = lista(obj.categorias, LIMITES.categorias, 'categorias').map(function (c) { return str(c, 40).toUpperCase(); }).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
+    if (!S.categorias.length) S.categorias = CATEGORIAS_PADRAO.slice();
+    const al = objeto(obj.aluguel) || {};
+    S.aluguel = { valorFixo: num(al.valorFixo, 0), taxas: lista(al.taxas, 50, 'taxas').map(function (x) { x = objeto(x) || {}; return { id: id(x.id, 'taxa'), nome: str(x.nome, 80), valor: num(x.valor) }; }) };
+    const mod = objeto(obj.modelos) || {};
+    const modelo = function (x, onde) {
+      x = objeto(x); if (!x) return null;
+      const r = extras(x, ['id', 'nome', 'valor', 'dia', 'inicio', 'fim', 'pIni', 'pTotal', 'formula'], {});
+      r.id = id(x.id, onde); r.nome = str(x.nome, 120); r.valor = num(x.valor); r.inicio = mes(x.inicio); r.fim = mes(x.fim);
+      if (x.dia != null) r.dia = int(x.dia, 1, 31);
+      if (x.pTotal) { r.pTotal = int(x.pTotal, 1, 999); r.pIni = int(x.pIni || 1, 1, r.pTotal); }
+      if (x.formula) r.formula = str(x.formula, 200);
+      return r;
+    };
+    S.modelos = { contas: lista(mod.contas, LIMITES.modelos, 'modelos').map(function (x) { return modelo(x, 'conta fixa'); }).filter(Boolean),
+      entradas: lista(mod.entradas, LIMITES.modelos, 'modelos').map(function (x) { return modelo(x, 'entrada fixa'); }).filter(Boolean) };
+    S.cartoes = lista(obj.cartoes, LIMITES.cartoes, 'cartões').map(function (c) {
+      c = objeto(c); if (!c) return null;
+      return extras(c, ['id', 'nome', 'dia', 'inicio', 'fim'], { id: id(c.id, 'cartão'), nome: str(c.nome, 60) || 'Cartão', dia: int(c.dia || 10, 1, 31), inicio: mes(c.inicio), fim: mes(c.fim) });
+    }).filter(Boolean);
+    S.compras = lista(obj.compras, LIMITES.compras, 'compras').map(function (c) {
+      c = objeto(c); if (!c) return null;
+      const r = extras(c, ['id', 'cartaoId', 'desc', 'cat', 'valor', 'total', 'inicio', 'fim', 'pIni', 'pTotal', 'fixo', 'soMes', 'pular', 'cor', 'data', 'notas'], {});
+      r.id = id(c.id, 'compra'); r.cartaoId = ref(c.cartaoId); r.desc = str(c.desc, 120); r.cat = str(c.cat, 40).toUpperCase() || 'OUTROS';
+      r.valor = num(c.valor); r.inicio = mes(c.inicio);
+      if (!r.inicio) { avisos.push('compra sem mês'); return null; }
+      if (c.fixo) { r.fixo = true; r.fim = mes(c.fim); } else { r.pTotal = int(c.pTotal || 1, 1, 999); r.pIni = int(c.pIni || 1, 1, r.pTotal); if (c.fim) r.fim = mes(c.fim); }
+      if (c.total != null && !c.fixo) r.total = num(c.total);
+      if (c.soMes) r.soMes = true;
+      if (c.pular) r.pular = mapaBool(c.pular, mes);
+      if (CORES_OK.indexOf(c.cor) >= 0) r.cor = c.cor;
+      if (data(c.data)) r.data = data(c.data);
+      if (c.notas) r.notas = anexos(c.notas, 'compra');
+      return r;
+    }).filter(Boolean);
+    S.financiamentos = lista(obj.financiamentos, LIMITES.fins, 'financiamentos').map(function (f) {
+      f = objeto(f); if (!f) return null;
+      const r = extras(f, ['id', 'nome', 'inicio', 'fim', 'dia', 'parcela', 'totalParcelas', 'pagasAntes', 'parcelas', 'entrada'], {});
+      r.id = id(f.id, 'financiamento'); r.nome = str(f.nome, 80); r.inicio = mes(f.inicio); r.fim = mes(f.fim); r.dia = int(f.dia || 10, 1, 31); r.parcela = num(f.parcela);
+      if (f.totalParcelas) r.totalParcelas = int(f.totalParcelas, 1, 999);
+      if (f.pagasAntes) r.pagasAntes = int(f.pagasAntes, 0, 999);
+      if (Array.isArray(f.parcelas)) r.parcelas = lista(f.parcelas, LIMITES.parcelas, 'parcelas').map(function (p) {
+        p = objeto(p) || {};
+        return { n: int(p.n, 1, 999), venc: data(p.venc), valor: num(p.valor), pago: !!p.pago, pagoEm: data(p.pagoEm), antecipada: !!p.antecipada };
+      });
+      const e = objeto(f.entrada); if (e) r.entrada = { valor: num(e.valor), pago: !!e.pago };
+      return r;
+    }).filter(Boolean);
+    S.meses = {};
+    const ms = objeto(obj.meses) || {};
+    Object.keys(ms).slice(0, LIMITES.meses).forEach(function (k) {
+      if (!mes(k)) { avisos.push('mês inválido ignorado'); return; }
+      const m = objeto(ms[k]) || {};
+      const r = extras(m, ['entradas', 'contas', 'excluidos', 'notas', 'parcial'], {});
+      r.entradas = lista(m.entradas, LIMITES.entradas, 'entradas').map(function (e) {
+        e = objeto(e); if (!e) return null;
+        const x = extras(e, ['id', 'modeloId', 'nome', 'valor', 'formula', 'recebido', 'recebidoEm'], { id: id(e.id, 'entrada'), nome: str(e.nome, 120), valor: num(e.valor) });
+        if (e.modeloId) x.modeloId = ref(e.modeloId);
+        if (e.formula) x.formula = str(e.formula, 200);
+        if (e.recebido) { x.recebido = true; x.recebidoEm = data(e.recebidoEm); }
+        return x;
+      }).filter(Boolean);
+      r.contas = lista(m.contas, LIMITES.contas, 'contas').map(function (c) {
+        c = objeto(c); if (!c) return null;
+        const tipo = ['conta', 'cartao', 'fin'].indexOf(c.tipo) >= 0 ? c.tipo : 'conta';
+        const x = extras(c, ['id', 'tipo', 'refId', 'modeloId', 'parcN', 'nome', 'valor', 'ajuste', 'venc', 'pago', 'pagoEm', 'pagoBanco', 'notas'], {});
+        x.id = id(c.id, 'conta'); x.tipo = tipo; x.nome = str(c.nome, 120); x.valor = num(c.valor); x.venc = data(c.venc); x.pago = !!c.pago; x.pagoEm = c.pago ? data(c.pagoEm) : null;
+        if (c.refId) x.refId = ref(c.refId);
+        if (c.modeloId) x.modeloId = ref(c.modeloId);
+        if (c.parcN != null) x.parcN = int(c.parcN, 1, 999);
+        if (tipo === 'cartao') x.ajuste = num(c.ajuste);
+        if (c.pagoBanco) x.pagoBanco = str(c.pagoBanco, 40);
+        if (c.notas) x.notas = anexos(c.notas, 'conta');
+        return x;
+      }).filter(Boolean);
+      r.excluidos = mapaBool(m.excluidos, function (key) { const p = String(key).match(/^([cmef]):(.+)$/); return p ? p[1] + ':' + ref(p[2]) : null; });
+      if (Array.isArray(m.notas)) r.notas = lista(m.notas, 50, 'lembretes').map(function (n) { return str(n, 500); });
+      if (m.parcial) r.parcial = true;
+      S.meses[k] = r;
+    });
+    S.reembolsos = lista(obj.reembolsos, LIMITES.reembolsos, 'reembolsos').map(function (x) {
+      x = objeto(x); if (!x) return null;
+      const r = extras(x, ['id', 'k', 'nome', 'valor', 'pagoEm', 'notas', 'solicitadoEm', 'comprov', 'recebidoEm', 'valorRecebido'], {});
+      r.id = id(x.id, 'reembolso'); r.k = mes(x.k) || (data(x.pagoEm) || '').slice(0, 7) || null; r.nome = str(x.nome, 120); r.valor = num(x.valor, 0);
+      if (!r.k) { avisos.push('reembolso sem mês'); return null; }
+      r.pagoEm = data(x.pagoEm); r.notas = anexos(x.notas, 'reembolso'); r.comprov = anexos(x.comprov, 'reembolso');
+      if (data(x.solicitadoEm)) r.solicitadoEm = data(x.solicitadoEm);
+      if (data(x.recebidoEm)) { r.recebidoEm = data(x.recebidoEm); r.valorRecebido = num(x.valorRecebido, 0); }
+      return r;
+    }).filter(Boolean);
+    const rc = objeto(obj.reembolsosCifrado);
+    if (rc && rc.v === 1 && typeof rc.iv === 'string' && RE_B64.test(rc.iv) && typeof rc.ct === 'string' && RE_B64.test(rc.ct) && rc.ct.length < 50e6)
+      S.reembolsosCifrado = { v: 1, alg: 'AES-GCM', chave: typeof rc.chave === 'string' && RE_B64.test(rc.chave) ? rc.chave : null, iv: rc.iv, ct: rc.ct };
+    S.log = lista(obj.log, LIMITES.log, 'histórico').map(function (e) {
+      e = objeto(e); if (!e) return null;
+      const r = { t: num(e.t, 0, 1e14), tipo: TIPOS_LOG.indexOf(e.tipo) >= 0 ? e.tipo : 'sistema', txt: str(e.txt, 500), k: mes(e.k) };
+      if (e.r) r.r = 1; // registro de reembolso: só vai ao Gist dentro do bloco cifrado
+      return r;
+    }).filter(Boolean);
+    const cfg = objeto(obj.config) || {};
+    S.config = extras(cfg, ['wa'], {});
+    const wa = objeto(cfg.wa);
+    if (wa) {
+      S.config.wa = { auto: wa.auto !== false, janela: int(wa.janela == null ? 3 : wa.janela, 0, 60) };
+      if (wa.fone) S.config.wa.fone = String(wa.fone).replace(/\D/g, '').slice(0, 15);
+      if (wa.apikey) S.config.wa.apikey = String(wa.apikey).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
+    }
+    const nc = objeto(obj.notasCfg);
+    const emb = function (w) { w = objeto(w); return w && typeof w.iv === 'string' && RE_B64.test(w.iv) && typeof w.ct === 'string' && RE_B64.test(w.ct) && w.ct.length < 4096 ? { iv: w.iv, ct: w.ct } : null; };
+    if (nc && typeof nc.salt === 'string' && RE_B64.test(nc.salt) && emb(nc.p)) {
+      S.notasCfg = { v: 1, salt: nc.salt, p: emb(nc.p) };
+      if (emb(nc.l)) S.notasCfg.l = emb(nc.l);
+    }
+    return { S: normalizarEstado(S), avisos: avisos };
+  }
   // ---------- nota fiscal / recibo: valor total e data (texto do PDF ou da foto) ----------
   function lerNotaFiscal(texto, hojeISO) {
     const linhas = String(texto || '').replace(/\r/g, '').split('\n').map(function (s) { return s.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
@@ -667,7 +842,8 @@
   function porId(arr) { const o = {}; (arr || []).forEach(function (x) { o[x.id] = x; }); return o; }
   function diffEstado(A, B) {
     const out = [];
-    const add = function (tipo, txt, k) { out.push({ tipo: tipo, txt: txt, k: k || null }); };
+    let marcaR = false; // ligado na parte dos reembolsos: o registro leva r:1 (dado de saúde, cifrado no Gist)
+    const add = function (tipo, txt, k) { const e = { tipo: tipo, txt: txt, k: k || null }; if (marcaR) e.r = 1; out.push(e); };
     const nomeCartao = function (S, id) { const c = (S.cartoes || []).find(function (x) { return x.id === id; }); return c ? c.nome : 'cartão'; };
     const parc = function (c) { return c.fixo ? ' (fixa)' : (c.pTotal > 1 ? ' (' + (c.pIni || 1) + '/' + c.pTotal + ')' : ''); };
     const modNovo = {}, modValorMudou = {};
@@ -730,6 +906,7 @@
       Object.keys(ia).forEach(function (id) { if (!ib[id]) add('removido', 'Nota removida de ' + quem + ': ' + ia[id].nome, k); });
     }
     // reembolsos médicos
+    marcaR = true;
     const ra = porId(A.reembolsos || []), rb = porId(B.reembolsos || []);
     Object.keys(rb).forEach(function (id) {
       const x = rb[id], y = ra[id];
@@ -748,6 +925,7 @@
       notasDiff(y.comprov, x.comprov, 'reembolso ' + x.nome + ' (print)', x.k);
     });
     Object.keys(ra).forEach(function (id) { if (!rb[id]) add('removido', 'Reembolso excluído: ' + ra[id].nome + ' ' + brl(ra[id].valor), ra[id].k); });
+    marcaR = false;
     // meses: contas e entradas de cada mês
     const jaValor = {};
     chavesMeses(B).forEach(function (k) {
@@ -966,7 +1144,7 @@
     acharModeloConta: acharModeloConta, acharModeloEntrada: acharModeloEntrada, acharCartao: acharCartao, acharFin: acharFin,
     finValido: finValido, finNumero: finNumero, finResumo: finResumo, finParcelaDoMes: finParcelaDoMes, marcarParcela: marcarParcela,
     compraEm: compraEm, lancamentos: lancamentos, totalLancamentos: totalLancamentos,
-    valorParcela: valorParcela, totalCompra: totalCompra, restoCompra: restoCompra, duplicadoDe: duplicadoDe, lerNotaFiscal: lerNotaFiscal, lerExtrato: lerExtrato, conferirExtrato: conferirExtrato,
+    valorParcela: valorParcela, totalCompra: totalCompra, restoCompra: restoCompra, duplicadoDe: duplicadoDe, sanearEstado: sanearEstado, lerNotaFiscal: lerNotaFiscal, lerExtrato: lerExtrato, conferirExtrato: conferirExtrato,
     valorConta: valorConta, rotuloConta: rotuloConta, grupoConta: grupoConta, nomeEntrada: nomeEntrada,
     preencherMes: preencherMes, garantirMes: garantirMes, reconciliar: reconciliar, propagarValorModelo: propagarValorModelo,
     totaisMes: totaisMes, aluguelLiquido: aluguelLiquido,

@@ -1,0 +1,73 @@
+# Correção de segurança da v24 (AIS-FC-01 a 14)
+
+Branch local `correcao-seguranca-v24`, criada a partir de `main` @ `f911489`. Nada é publicado, enviado ou mesclado sem o OK do roobertt.
+
+## Fase 0 — inventário (29/12/2026)
+
+- `main` = `origin/main` = `f911489cbb385f99a6841a96256efb208f7dad97`, árvore limpa, sem stash.
+- `dados.js` SHA-256 `4E97EBFB3593CBF3542B7F3B67860FA3E93439BC2A3D39B5A0F0192B7291E3FD` (fonte e repo iguais). Deve continuar igual.
+- 66 screenshots em `Kiro\Pessoal\Financas da Casa\testes\prints`: não são tocados.
+- Backup de código = a própria branch (a `main` fica intacta). Nenhum backup de dados, Gist, senha ou token.
+- Todas as edições acontecem no repo (`C:\Users\roobertt\Automacoes\financas-casa`, fora do OneDrive). A pasta-fonte do OneDrive não é alterada. Se aprovado, a cópia de volta é um passo separado.
+
+## Plano por lote
+
+| Lote | Achados | Arquivos | Risco principal |
+|---|---|---|---|
+| 1 | 13, 14, 10 | `Automacoes\testar-*.ps1`, `testes\*` (fixtures, e2e, explorar, ciclo, núcleo), `.gitignore` | e2e reescrito com dados sintéticos pode perder cobertura; mitigação: manter as mesmas checagens, com valores esperados vindos da fixture |
+| 2 | 01, 06 | `vendor\` (Chart.js, PDF.js, Tesseract.js + licenças), `extrato.js`, `ocr.js`, `index.html` (CSP), `sw.js` | quebrar OCR, Dash ou PDF; mitigação: testes de PDF sintético, Dash e OCR no navegador |
+| 3 | 02, 03 | `sync.js`, `app.js` | perda de dados na sincronização; mitigação: revisão remota + fila local + tela de conflito, testes de 2 aparelhos e relógio |
+| 4 | 04 | `outros.js`, `sync.js`, `notas.js`, `app.js` | apagar algo além do local; mitigação: só `localStorage`/Cache Storage do próprio site, nunca chamada à API |
+| 5 | 05, 07, 08, 09 | `sw.js`, `notas.js`, `reembolsos.js`, `app.js`, `core.js`, `avisos.js` + desenho da cifra do Gist (sem migrar) | IDs/escape mudarem o render; mitigação: e2e completo + teste de string maliciosa |
+| 6 | 10, 11, 12 | `index.html`, `app.js`, `cartoes.js`, `dash.js`, `styles.css`, `.github\workflows\*` | mudar o visual; mitigação: explorar (visual) + checagem de teclado |
+
+Os testes rodam contra um GitHub simulado dentro do navegador (interceptação por CDP). Qualquer pedido para fora de `127.0.0.1` que não seja o simulador é bloqueado e conta como falha.
+
+## Resultado (29/12/2026) — pronto para reauditoria, sem commit
+
+### Por achado
+| Achado | O que mudou | Onde |
+|---|---|---|
+| AIS-FC-01 | PDF.js 4.10.38 (corrige CVE-2024-4367), `isEvalSupported:false`, `enableXfa:false`, limite de 20 MB | `extrato.js`, `vendor/pdfjs/` |
+| AIS-FC-02 | Revisão = versão do próprio GitHub (`history[0].version`), não o relógio. Fila durável (`cfg.pendente`), tela de conflito com as 2 versões, cópia de recuperação. Gravação simultânea detectada depois do PATCH (a API não tem gravação condicional) | `sync.js` |
+| AIS-FC-03 | Sem envio no `pagehide`. Ao esconder a aba: envio normal com checagem de revisão. Sem rede: fila + novas tentativas 5 s/15 s/60 s/300 s | `sync.js` |
+| AIS-FC-04 | "Apagar dados deste aparelho" limpa só `financasCasa.*`, sessionStorage, caches, IndexedDB e chaves da memória. Nenhum pedido ao GitHub. Texto: "remove deste aparelho; não apaga o Gist" | `outros.js`, `app.js` |
+| AIS-FC-05 (parcial) | Telefone/apikey do WhatsApp não vão ao Gist. Reembolsos **e o histórico deles** vão cifrados (AES-GCM, chave das notas) no bloco `reembolsosCifrado`. O resto do estado continua em texto no Gist secreto: cifra completa só planejada (abaixo) | `sync.js`, `core.js`, `app.js`, `reembolsos.js` |
+| AIS-FC-06 | Chart.js, PDF.js e Tesseract.js vendorizados (sha512 do npm conferido, `vendor/VERSOES.md`). CSP sem `unsafe-eval` e sem script de fora | `index.html`, `vendor/`, `ferramentas/vendorizar.js` |
+| AIS-FC-07 | Service worker com lista fechada de arquivos do app; nada de fora, nada com query além de `?v=`; versões antigas do cache apagadas | `sw.js`, `iniciar.js` |
+| AIS-FC-08 | Anexos: compensação se o upload falha no meio, órfãos guardados e limpos depois, "remoção pendente" até o DELETE confirmar | `notas.js`, `reembolsos.js` |
+| AIS-FC-09 | `FC.sanearEstado` no backup importado e na leitura do Gist (IDs, meses, MIME/URL de anexos, cores, limites). Todos os atributos HTML com `App.esc` (inclui classes de cor e `data-id` do Dash/Aluguel achados pelo teste) | `core.js`, `app.js`, `cartoes.js`, `dash.js`, `outros.js` e demais telas |
+| AIS-FC-10 | Workflow `testes.yml` separado: suíte completa em push/PR, `contents: read`, sem secrets, timeout | `.github/workflows/testes.yml` |
+| AIS-FC-11 | Itens clicáveis com `role=button`, Tab, Enter/Espaço. Janela `role=dialog` + `aria-modal`, foco preso e devolvido. Cartão do Dash idem. `:focus-visible` | `app.js`, `dash.js`, `index.html`, `styles.css` |
+| AIS-FC-12 | Actions fixadas por SHA, `contents: read`, `persist-credentials:false`, `timeout-minutes: 5`; passo com `actions: write` removido | `.github/workflows/lembrete-whatsapp.yml` |
+| AIS-FC-13 | Senhas, telefone, apikey e ID do Gist tirados dos lançadores em `Automacoes\` (fora do repo). `montar`/`configurar` pedem cada segredo com Read-Host + "GRAVAR". `teste-dois-aparelhos.js` (criava Gist real) desativado. `testes/teste-core.js` (lia o CSV real) removido e trocado por CSV sintético no `teste-nucleo`. `teste-ciclo.js` (regra da v14) não está no repo; a suíte nova cobre o ciclo; a cópia do OneDrive não foi tocada | `Automacoes\*.ps1`, `testes/` |
+| AIS-FC-14 | Fixture sintética, GitHub simulado, prints só em `%TEMP%` (apagados no fim), código de saída 0/1, hash do `dados.js` antes/depois, testes versionados | `testes/` |
+
+### Testes (última execução `todos`)
+sintaxe 43 · núcleo 27 · avisos 6 · segurança 34 · sincronização 45 · e2e 120 · exploração 134 — **0 falhas**, `FINAL: OK`, `dados.js` igual.
+
+### Limitações
+- A API de Gist não tem gravação condicional: uma gravação simultânea só é detectada depois de gravar (as duas versões ficam guardadas e a tela de conflito abre).
+- Publicar a v25 muda o formato no Gist na primeira sincronização (tira fone/apikey, cifra reembolsos e o histórico deles). Isso é uma migração parcial e precisa de aprovação.
+- Aparelhos v24 e v25 misturados: o v24 não entende `reembolsosCifrado`. Atualizar todos juntos.
+- Cada aparelho guarda o próprio fone/apikey; o robô do WhatsApp usa os secrets do repositório.
+- `lancar.js` (financas-kiro) grava JSON aberto e não conhece o formato novo.
+- O resto do estado ainda está em texto no Gist secreto.
+- PWA não testado em celular real; PDF.js não testado com PDFs reais de banco.
+
+### Plano de migração reversível — cifrar o Gist inteiro (não executado)
+1. Backup verificável: baixar a versão atual do Gist, guardar o arquivo cifrado localmente com SHA-256 e anotar o ID da versão no histórico do Gist (permite voltar).
+2. App com leitura dupla: entende o formato atual e o envelope `{ v: 2, iv, ct }` (AES-GCM com a chave das notas). Publicar e esperar todos os aparelhos atualizarem. Ainda grava no formato atual.
+3. Robô e `lancar.js` passam a ler/gravar o envelope (chave via secret / DPAPI).
+4. Virada: uma flag faz o app gravar o envelope. Testes sintéticos de 2 aparelhos, leitura (visualização) e robô antes.
+5. Volta: restaurar a versão anotada no passo 1 e desligar a flag.
+
+### Plano de rotação (não executado)
+1. Senhas novas (principal e visualização).
+2. **Antes de trocar:** reembrulhar a chave das notas (`S.notasCfg.p` e `.l`) com as senhas novas, abrindo com a antiga. Sem isso, notas fiscais e reembolsos cifrados ficam ilegíveis (não há recuperação). Precisa de uma função nova no app + teste sintético; ainda não existe.
+3. Regerar `dados.js` com `ferramentas/gerar-dados.js`. Exige a planilha CSV original; sem ela, a alternativa é abrir o `dados.js` atual com a senha antiga e cifrar de novo (precisa de OK, pois decifra dados reais).
+4. Token novo fine-grained só com Gist; o antigo só é revogado depois que o novo funcionar em todos os aparelhos.
+5. Entrar de novo em cada aparelho; atualizar os secrets do repositório se mudarem.
+
+### Confirmação
+`dados.js` (SHA-256 `4E97EB…E3FD`), o Gist real, a `main` e a publicação não foram alterados. Nada foi commitado.

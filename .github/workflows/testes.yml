@@ -1,0 +1,29 @@
+name: Testes
+
+# AIS-FC-10/12: roda a suíte com dados SINTÉTICOS em todo push e pull request. Sem secrets, sem rede para o Gist
+# (o GitHub é simulado dentro do navegador de teste) e só com leitura do repositório.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+      - name: Suíte completa (núcleo, segurança, sincronização, E2E e exploração)
+        run: node testes/rodar-testes.js todos

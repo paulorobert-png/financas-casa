@@ -1,50 +1,27 @@
 /* Finanças Casa — sincronização PC ↔ celular por um Gist secreto do GitHub.
-   O token fica só no localStorage de cada aparelho; nunca vai para o código do site. */
+   O token fica só no localStorage de cada aparelho; nunca vai para o código do site.
+
+   Regras (AIS-FC-02/03, 29/12/2026):
+   - A revisão é a versão que o PRÓPRIO GitHub dá a cada gravação (history[0].version). Nada depende do relógio do aparelho.
+   - Toda alteração local entra numa fila durável (cfg.pendente + o estado salvo no aparelho) até o GitHub confirmar.
+   - Antes de gravar, relê o GitHub; se ele mudou desde a última sincronização, NÃO grava: abre a tela de conflito.
+   - A API de Gist não tem gravação condicional (sem If-Match). Depois de gravar, confere no histórico se outra gravação
+     entrou entre a leitura e a escrita; se entrou, guarda as duas versões e abre a tela de conflito.
+   - Nunca grava ao fechar a página. O que ficou pendente vai na próxima abertura.
+   - Em conflito, as duas versões ficam guardadas neste aparelho (financasCasa.recuperacao) até você escolher.
+   - O que vai para o Gist não leva telefone/apikey do WhatsApp e leva os reembolsos cifrados (AIS-FC-05). */
 (function () {
   'use strict';
   const CHAVE = 'financasCasa.sync';
+  const CHAVE_REC = 'financasCasa.recuperacao';
   const ARQ = 'financas-casa.json';
   const API = 'https://api.github.com';
+  const ESPERAS = [5000, 15000, 60000, 300000];
 
-  const Sync = window.Sync = { cfg: {}, status: 'off', msg: 'Sincronização desligada', ocupado: false };
+  const Sync = window.Sync = { cfg: {}, status: 'off', msg: 'Sincronização desligada', ocupado: false, geracao: 0 };
   try { Sync.cfg = JSON.parse(localStorage.getItem(CHAVE) || '{}') || {}; } catch (e) { Sync.cfg = {}; }
   if (Sync.cfg.auto == null) Sync.cfg.auto = true;
-
-  // Modo visualização: só o ID do Gist (Gist secreto pode ser lido sem token; gravar não dá)
-  Sync.conectarLeitura = function (gistId) {
-    Sync.cfg = { gistId: gistId, leitura: true, auto: true, remotoEm: 0 };
-    Sync.salvarCfg();
-  };
-  let lendo = false;
-  Sync.baixarLeitura = async function (forcar) {
-    const App = window.App;
-    if (!Sync.cfg.leitura || !Sync.cfg.gistId || lendo) return false;
-    lendo = true;
-    try {
-      Sync.setStatus('pend', 'Atualizando…');
-      // o GitHub guarda por ~1 min a resposta de quem lê sem chave: o parâmetro de tempo pede sempre a versão mais nova
-      const r = await fetch(API + '/gists/' + encodeURIComponent(Sync.cfg.gistId) + '?_=' + Date.now(), { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
-      if (!r.ok) throw new Error('GitHub ' + r.status);
-      const g = await r.json(), f = g.files && g.files[ARQ];
-      if (!f) throw new Error('sem dados');
-      const txt = f.truncated && f.raw_url ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
-      const rem = JSON.parse(txt);
-      if (rem.config) delete rem.config.wa; // telefone e chave do WhatsApp não ficam no aparelho de visualização
-      if (forcar || !App.S || (rem.atualizadoEm || 0) !== (App.S.atualizadoEm || 0)) App.substituirEstado(rem, false);
-      Sync.cfg.ultimo = Date.now(); Sync.salvarCfg();
-      Sync.setStatus('ok', 'Atualizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
-      return true;
-    } catch (e) {
-      Sync.setStatus('erro', 'Não consegui atualizar: ' + e.message);
-      return false;
-    } finally { lendo = false; }
-  };
-  Sync.conectar = function (token, gistId) {
-    Sync.cfg = { token: token, gistId: gistId, auto: true, remotoEm: 0, viaSenha: true };
-    Sync.salvarCfg();
-    Sync.setStatus('pend', 'Conectando…');
-  };
-  Sync.salvarCfg = function () { try { localStorage.setItem(CHAVE, JSON.stringify(Sync.cfg)); } catch (e) { /* ignore */ } };
+  Sync.salvarCfg = function () { if (window.App && window.App.apagando) return; try { localStorage.setItem(CHAVE, JSON.stringify(Sync.cfg)); } catch (e) { /* ignore */ } };
   Sync.configurado = function () { return !!(Sync.cfg.token && Sync.cfg.gistId); };
   Sync.setStatus = function (st, msg) {
     Sync.status = st; Sync.msg = msg;
@@ -58,14 +35,16 @@
     const el = document.getElementById('syncMsg');
     if (el) el.textContent = msg;
   };
+  const hora = function () { return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
 
-  async function api(metodo, caminho, corpo) {
-    const r = await fetch(API + caminho, {
-      method: metodo,
-      headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + Sync.cfg.token, 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
-      body: corpo ? JSON.stringify(corpo) : undefined,
-      cache: 'no-store'
-    });
+  // ---------- rede ----------
+  async function api(metodo, caminho, corpo, semToken) {
+    const h = { 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+    if (!semToken) h.Authorization = 'Bearer ' + Sync.cfg.token;
+    if (corpo) h['Content-Type'] = 'application/json';
+    let r;
+    try { r = await fetch(API + caminho + (semToken ? (caminho.indexOf('?') < 0 ? '?' : '&') + '_=' + Date.now() : ''), { method: metodo, headers: h, body: corpo ? JSON.stringify(corpo) : undefined, cache: 'no-store' }); }
+    catch (e) { const er = new Error('sem conexão com o GitHub'); er.rede = true; throw er; }
     if (!r.ok) {
       let det = '';
       try { det = (await r.json()).message || ''; } catch (e) { /* sem corpo */ }
@@ -74,64 +53,101 @@
     }
     return r.status === 204 ? null : r.json();
   }
-  async function lerRemoto() {
-    const g = await api('GET', '/gists/' + encodeURIComponent(Sync.cfg.gistId));
+  // Lê o Gist (a versão atual ou uma versão antiga) e devolve { estado, versao, anterior }
+  async function lerRemoto(versao, semToken) {
+    const g = await api('GET', '/gists/' + encodeURIComponent(Sync.cfg.gistId) + (versao ? '/' + encodeURIComponent(versao) : ''), null, semToken);
+    const hist = g.history || [];
+    const v = versao || (hist[0] && hist[0].version) || null;
     const f = g.files && g.files[ARQ];
-    if (!f) return null;
+    if (!f) return { estado: null, versao: v };
     let txt = f.content;
-    if (f.truncated && f.raw_url) txt = await (await fetch(f.raw_url, { cache: 'no-store' })).text();
-    try { return JSON.parse(txt); } catch (e) { throw new Error('O arquivo no Gist está corrompido'); }
+    if (f.truncated && f.raw_url) { try { txt = await (await fetch(f.raw_url, { cache: 'no-store' })).text(); } catch (e) { const er = new Error('sem conexão com o GitHub'); er.rede = true; throw er; } }
+    let obj;
+    try { obj = JSON.parse(txt); } catch (e) { throw new Error('O arquivo no Gist está corrompido'); }
+    return { estado: await Sync.desserializar(obj), versao: v };
   }
-  function conteudo() { return JSON.stringify(window.App.S); }
 
-  Sync.criarGist = async function () {
-    const g = await api('POST', '/gists', { description: 'Finanças Casa (dados do app)', public: false, files: { [ARQ]: { content: conteudo() } } });
-    Sync.cfg.gistId = g.id; Sync.cfg.remotoEm = window.App.S.atualizadoEm || 0; Sync.cfg.ultimo = Date.now();
-    Sync.salvarCfg();
-    return g.id;
+  // ---------- o que vai para o Gist ----------
+  // Tira telefone/apikey do WhatsApp (ficam só no aparelho) e cifra os reembolsos com a chave das notas (AIS-FC-05).
+  Sync.serializar = async function (S) {
+    const c = JSON.parse(JSON.stringify(S));
+    if (c.config && c.config.wa) c.config.wa = { auto: c.config.wa.auto !== false, janela: Number.isFinite(+c.config.wa.janela) ? +c.config.wa.janela : 3 };
+    // o histórico dos reembolsos (r:1) tem nome e valor: só viaja dentro do bloco cifrado
+    const logR = (c.log || []).filter(function (e) { return e && e.r; });
+    c.log = (c.log || []).filter(function (e) { return !(e && e.r); });
+    const temReemb = Array.isArray(c.reembolsos) && c.reembolsos.length;
+    const k = (temReemb || logR.length) && window.App.notas ? await window.App.notas.chaveDe(c.notasCfg) : null;
+    if (temReemb && !k) { const e = new Error('Para sincronizar os reembolsos, abra a proteção das notas com a senha'); e.semChave = true; throw e; }
+    // sem chave e só com histórico: o histórico fica neste aparelho e o bloco cifrado de outro aparelho segue intacto
+    if (k && (temReemb || !c.reembolsosCifrado)) c.reembolsosCifrado = await window.App.notas.cifrarJSON(k, { itens: c.reembolsos || [], log: logR }, c.notasCfg.salt);
+    // sem chave neste aparelho, o bloco cifrado vindo de outro aparelho passa adiante sem mudar
+    delete c.reembolsos;
+    if (!c.reembolsosCifrado) delete c.reembolsosCifrado;
+    return JSON.stringify(c);
   };
-
-  function perguntarConflito(remoto) {
-    return new Promise(function (res) {
-      const App = window.App;
-      const dt = function (t) { return t ? new Date(t).toLocaleString('pt-BR') : '—'; };
-      App.modal({
-        titulo: 'Os dois aparelhos mudaram',
-        corpo: '<p>Este aparelho tem alterações que ainda não foram enviadas, e o GitHub também recebeu alterações de outro aparelho.</p>' +
-          '<p class="nota">Aqui: ' + dt(App.S.atualizadoEm) + ' · GitHub: ' + dt(remoto.atualizadoEm) + '</p><p>Qual versão você quer manter?</p>',
-        botoes: [
-          { txt: 'Manter a do GitHub', acao: function () { res('remoto'); } },
-          { txt: 'Manter a deste aparelho', cls: 'pri', principal: true, acao: function () { res('local'); } }
-        ]
-      });
-    });
-  }
-
-  // Envia os dados locais. Antes confere se o GitHub não tem algo mais novo de outro aparelho.
-  Sync.enviar = async function (forcar) {
-    const App = window.App;
-    if (!Sync.cfg.token || !App.S || Sync.ocupado) return;
-    Sync.ocupado = true;
-    try {
-      Sync.setStatus('pend', 'Enviando…');
-      if (!Sync.cfg.gistId) { await Sync.criarGist(); Sync.setStatus('ok', 'Gist criado e dados enviados'); return; }
-      if (!forcar) {
-        const rem = await lerRemoto();
-        if (rem && (rem.atualizadoEm || 0) > (Sync.cfg.remotoEm || 0) && (rem.atualizadoEm || 0) !== (App.S.atualizadoEm || 0)) {
-          const escolha = await perguntarConflito(rem);
-          if (escolha === 'remoto') { aplicarRemoto(rem); return; }
-          App.S.log = unirLog(App.S.log, rem.log);
+  // Aplica no estado o conteúdo aberto do bloco cifrado. Aceita o formato antigo (só a lista) e o atual ({ itens, log }).
+  Sync.abrirReembolsos = function (S, aberto) {
+    const FC = window.FC;
+    const itens = Array.isArray(aberto) ? aberto : (aberto && Array.isArray(aberto.itens) ? aberto.itens : []);
+    const log = aberto && !Array.isArray(aberto) && Array.isArray(aberto.log) ? aberto.log : [];
+    const san = FC.sanearEstado ? FC.sanearEstado({ meses: {}, reembolsos: itens, log: log }).S : { reembolsos: itens, log: log };
+    S.reembolsos = san.reembolsos;
+    if (san.log.length) S.log = unirLog(S.log, san.log.map(function (e) { e.r = 1; return e; }));
+    delete S.reembolsosCifrado;
+    return S;
+  };
+  Sync.desserializar = async function (obj) {
+    const S = window.FC.sanearEstado ? window.FC.sanearEstado(obj).S : obj;
+    if (S.reembolsosCifrado) {
+      const k = window.App.notas ? await window.App.notas.chaveDe(S.notasCfg) : null;
+      if (k) {
+        try {
+          Sync.abrirReembolsos(S, await window.App.notas.decifrarJSON(k, S.reembolsosCifrado));
         }
-      }
-      await api('PATCH', '/gists/' + encodeURIComponent(Sync.cfg.gistId), { files: { [ARQ]: { content: conteudo() } } });
-      Sync.cfg.remotoEm = App.S.atualizadoEm || 0; Sync.cfg.ultimo = Date.now(); Sync.salvarCfg();
-      Sync.setStatus('ok', 'Sincronizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
-    } catch (e) {
-      Sync.setStatus('erro', 'Erro ao enviar: ' + e.message);
-    } finally { Sync.ocupado = false; }
+        catch (e) { S.reembolsos = []; }
+      } else S.reembolsos = [];
+    }
+    return S;
   };
 
-  // Junta os históricos de alterações dos dois lados (nada se perde, mesmo escolhendo uma versão)
+  // ---------- cópia de recuperação (conflitos) ----------
+  Sync.recuperacao = function () { try { return JSON.parse(localStorage.getItem(CHAVE_REC) || 'null'); } catch (e) { return null; } };
+  function guardarRecuperacao(motivo, local, remoto) {
+    if (window.App && window.App.apagando) return false;
+    const r = { em: new Date().toISOString(), motivo: motivo, local: local, remoto: remoto };
+    try { localStorage.setItem(CHAVE_REC, JSON.stringify(r)); return true; }
+    catch (e) { try { localStorage.setItem(CHAVE_REC, JSON.stringify({ em: r.em, motivo: motivo, local: local })); return true; } catch (e2) { return false; } }
+  }
+  Sync.limparRecuperacao = function () { try { localStorage.removeItem(CHAVE_REC); } catch (e) { /* ignore */ } };
+
+  // ---------- fila de pendências ----------
+  // Chamado a cada alteração do usuário (App.salvar): marca a fila e agenda o envio.
+  let t = null, tentativa = 0;
+  Sync.agendar = function () {
+    if (Sync.cfg.leitura) return;
+    Sync.geracao++;
+    if (!Sync.cfg.pendente) { Sync.cfg.pendente = true; Sync.salvarCfg(); }
+    if (!Sync.configurado() || !Sync.cfg.auto) { if (Sync.configurado()) Sync.setStatus('pend', 'Alterações só neste aparelho'); return; }
+    Sync.setStatus('pend', 'Alterações a enviar…');
+    clearTimeout(t); t = setTimeout(function () { Sync.enviar(); }, 2500);
+  };
+  function reagendar() {
+    clearTimeout(t);
+    const ms = ESPERAS[Math.min(tentativa, ESPERAS.length - 1)]; tentativa++;
+    t = setTimeout(function () { Sync.enviar(); }, ms);
+  }
+  Sync.cancelarTimers = function () { clearTimeout(t); t = null; tentativa = 0; };
+
+  function aplicarRemoto(rem, msg) {
+    const App = window.App;
+    // telefone/apikey do WhatsApp ficam os deste aparelho
+    const waLocal = App.S && App.S.config && App.S.config.wa;
+    if (waLocal) { rem.estado.config = rem.estado.config || {}; rem.estado.config.wa = Object.assign({}, rem.estado.config.wa || {}, { fone: waLocal.fone, apikey: waLocal.apikey }); }
+    if (App.S) rem.estado.log = unirLog(rem.estado.log, App.S.log);
+    Sync.cfg.base = rem.versao; Sync.cfg.pendente = false; Sync.cfg.ultimo = Date.now(); delete Sync.cfg.remotoEm; Sync.salvarCfg();
+    App.substituirEstado(rem.estado, false);
+    Sync.setStatus('ok', msg || ('Dados baixados do GitHub ' + hora()));
+  }
   function unirLog(a, b) {
     const vistos = {}, out = [];
     (a || []).concat(b || []).forEach(function (e) { const k = e.t + '|' + e.txt; if (!vistos[k]) { vistos[k] = 1; out.push(e); } });
@@ -140,96 +156,226 @@
   Sync.unirLog = unirLog;
   function semAlteracoes(S) { return !S || !(S.log || []).some(function (e) { return e.tipo !== 'sistema'; }); }
 
-  function aplicarRemoto(rem) {
-    Sync.cfg.remotoEm = rem.atualizadoEm || 0; Sync.cfg.ultimo = Date.now(); Sync.salvarCfg();
-    if (window.App.S) rem.log = unirLog(rem.log, window.App.S.log);
-    window.App.substituirEstado(rem, false);
-    Sync.setStatus('ok', 'Dados baixados do GitHub ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
+  // ---------- tela de conflito ----------
+  let conflitoAberto = false;
+  function resolverConflito(rem, motivo) {
+    const App = window.App;
+    guardarRecuperacao(motivo, App.S, rem.estado);
+    Sync.cfg.conflito = true; Sync.salvarCfg();
+    Sync.setStatus('erro', 'Conflito: escolha qual versão manter');
+    if (conflitoAberto) return Promise.resolve('depois');
+    conflitoAberto = true;
+    const dt = function (x) { return x ? new Date(x).toLocaleString('pt-BR') : '—'; };
+    let nAqui = 0, nLa = 0;
+    try { nAqui = window.FC.diffEstado(rem.estado, App.S).length; nLa = window.FC.diffEstado(App.S, rem.estado).length; } catch (e) { /* só contagem */ }
+    return new Promise(function (res) {
+      const fim = function (r) { conflitoAberto = false; res(r); };
+      App.modal({
+        titulo: 'Os dois aparelhos mudaram',
+        corpo: '<p>' + App.esc(motivo) + '</p>' +
+          '<p class="nota">Este aparelho: ' + nAqui + ' diferença(s), salvo em ' + dt(App.S.atualizadoEm) + ' · GitHub: salvo em ' + dt(rem.estado.atualizadoEm) + '</p>' +
+          '<p>As duas versões ficam guardadas neste aparelho até você decidir. Nada foi apagado.</p>',
+        botoes: [
+          { txt: '⬇ Baixar as duas', esq: true, acao: function () { Sync.baixarRecuperacao(); return false; } },
+          { txt: 'Decidir depois', acao: function () { fim('depois'); } },
+          { txt: rem.corrida ? 'Manter a do outro aparelho' : 'Manter a do GitHub', acao: function () { fim('remoto'); } },
+          { txt: 'Manter a deste aparelho', cls: 'pri', principal: true, acao: function () { fim('local'); } }
+        ]
+      });
+      // fechar a janela de outro jeito também é "decidir depois"
+      const fundo = document.getElementById('modalFundo');
+      const obs = new MutationObserver(function () { if (fundo.hidden && conflitoAberto) { obs.disconnect(); fim('depois'); } else if (fundo.hidden) obs.disconnect(); });
+      obs.observe(fundo, { attributes: true, attributeFilter: ['hidden'] });
+    }).then(async function (escolha) {
+      if (escolha === 'remoto') {
+        aplicarRemoto(rem, 'Versão do GitHub mantida (a deste aparelho ficou guardada)'); Sync.cfg.conflito = false; Sync.salvarCfg();
+        // gravação simultânea: a versão do outro aparelho não é a que ficou no GitHub, então ela é gravada de volta
+        if (rem.corrida) { Sync.cfg.pendente = true; Sync.salvarCfg(); await Sync.enviar(); }
+      }
+      else if (escolha === 'local') {
+        App.S.log = unirLog(App.S.log, rem.estado.log);
+        Sync.cfg.base = rem.versao; Sync.cfg.pendente = true; Sync.cfg.conflito = false; Sync.salvarCfg();
+        await Sync.enviar();
+      } else Sync.setStatus('erro', 'Conflito: escolha qual versão manter');
+      if (App.render) App.render();
+      return escolha;
+    });
   }
+  Sync.baixarRecuperacao = function () {
+    const r = Sync.recuperacao(); if (!r) { window.App.toast('Nenhuma cópia guardada'); return; }
+    const limpo = function (S) { if (!S) return S; const c = JSON.parse(JSON.stringify(S)); if (c.config) delete c.config.wa; return c; };
+    const blob = new Blob([JSON.stringify({ em: r.em, motivo: r.motivo, desteAparelho: limpo(r.local), doGitHub: limpo(r.remoto) }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'financas-casa-conflito-' + r.em.slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  };
 
-  // Baixa do GitHub se lá estiver mais novo; se aqui estiver mais novo, envia.
+  // ---------- enviar ----------
+  Sync.enviar = async function () {
+    const App = window.App;
+    if (!Sync.configurado() || Sync.cfg.leitura || !App.S || Sync.ocupado) return;
+    if (!Sync.cfg.pendente && Sync.cfg.gistId) return;
+    Sync.ocupado = true;
+    let depois = null;
+    try {
+      Sync.setStatus('pend', 'Enviando…');
+      const gen = Sync.geracao;
+      const rem = await lerRemoto();
+      // o GitHub mudou desde a última sincronização deste aparelho: não grava por cima
+      if (rem.estado && Sync.cfg.base && rem.versao !== Sync.cfg.base) {
+        Sync.ocupado = false;
+        depois = function () { return resolverConflito(rem, 'Este aparelho tem alterações que ainda não foram enviadas, e o GitHub recebeu alterações de outro aparelho.'); };
+        return;
+      }
+      App.S.rev = ((rem.estado && rem.estado.rev) || App.S.rev || 0) + 1;
+      const conteudo = await Sync.serializar(App.S);
+      const g = await api('PATCH', '/gists/' + encodeURIComponent(Sync.cfg.gistId), { files: { [ARQ]: { content: conteudo } } });
+      const hist = (g && g.history) || [];
+      const nova = hist[0] && hist[0].version, anterior = hist[1] && hist[1].version;
+      if (!App.apagando) { try { localStorage.setItem('financasCasa.v3', JSON.stringify(App.S)); } catch (e) { /* sem espaço */ } }
+      Sync.cfg.base = nova || null; Sync.cfg.ultimo = Date.now(); delete Sync.cfg.remotoEm;
+      // outra gravação entrou entre a leitura e a escrita (a API não tem gravação condicional)
+      if (rem.versao && anterior && anterior !== rem.versao) {
+        Sync.cfg.pendente = false; Sync.salvarCfg();
+        const outra = await lerRemoto(anterior);
+        Sync.ocupado = false;
+        depois = function () { return resolverConflito({ estado: outra.estado, versao: nova, corrida: true }, 'Outro aparelho gravou ao mesmo tempo que este. A versão deste aparelho foi gravada e a do outro ficou guardada.'); };
+        return;
+      }
+      tentativa = 0;
+      if (Sync.geracao === gen) { Sync.cfg.pendente = false; Sync.salvarCfg(); Sync.setStatus('ok', 'Sincronizado ' + hora()); }
+      else { Sync.salvarCfg(); reagendar(); } // mudou de novo durante o envio
+    } catch (e) {
+      if (e.semChave) Sync.setStatus('erro', e.message);
+      else if (e.rede) { Sync.setStatus('pend', 'Alterações só neste aparelho (sem conexão)'); reagendar(); }
+      else Sync.setStatus('erro', 'Erro ao enviar: ' + e.message);
+    } finally {
+      Sync.ocupado = false;
+      if (depois) await depois();
+    }
+  };
+
+  // ---------- baixar ----------
   Sync.baixar = async function (forcar) {
     const App = window.App;
     if (!Sync.configurado() || Sync.ocupado) return;
     Sync.ocupado = true;
-    let enviarDepois = false;
+    let depois = null;
     try {
       Sync.setStatus('pend', 'Verificando GitHub…');
       const rem = await lerRemoto();
-      if (!rem) { enviarDepois = true; return; }
-      const loc = App.S ? (App.S.atualizadoEm || 0) : -1;
-      const base = Sync.cfg.remotoEm || 0;
-      const remT = rem.atualizadoEm || 0;
+      if (!rem.estado) { if (App.S) { Sync.cfg.pendente = true; Sync.salvarCfg(); depois = Sync.enviar; } return; }
       if (forcar || !App.S) { aplicarRemoto(rem); return; }
-      if (remT === loc) { Sync.cfg.remotoEm = remT; Sync.salvarCfg(); Sync.setStatus('ok', 'Tudo sincronizado'); return; }
-      // Gist recém-criado (semente): a versão deste aparelho vale, só herda a configuração do WhatsApp
-      if (remT <= 1 && App.S) {
-        App.S.config = App.S.config || {};
-        if (!App.S.config.wa && rem.config && rem.config.wa) App.S.config.wa = rem.config.wa;
-        App.S.atualizadoEm = Date.now(); App.salvar(false);
-        enviarDepois = true; return;
+      // aparelho vindo da v24 (sem revisão guardada): decide uma única vez pela igualdade dos carimbos antigos
+      if (!Sync.cfg.base) {
+        const antigo = Sync.cfg.remotoEm;
+        const localMudou = antigo == null ? !semAlteracoes(App.S) && (App.S.atualizadoEm || 0) !== (rem.estado.atualizadoEm || 0) : (App.S.atualizadoEm || 0) !== antigo;
+        const remotoMudou = antigo == null ? (App.S.atualizadoEm || 0) !== (rem.estado.atualizadoEm || 0) : (rem.estado.atualizadoEm || 0) !== antigo;
+        if (!remotoMudou) { Sync.cfg.base = rem.versao; Sync.cfg.pendente = !!(localMudou || Sync.cfg.pendente); delete Sync.cfg.remotoEm; Sync.salvarCfg(); }
+        else if (!localMudou && !Sync.cfg.pendente) { aplicarRemoto(rem); return; }
+        else if ((rem.estado.atualizadoEm || 0) <= 1) { Sync.cfg.base = rem.versao; Sync.cfg.pendente = true; Sync.salvarCfg(); } // Gist semente
+        else { Sync.cfg.base = null; Sync.ocupado = false; depois = function () { return resolverConflito(rem, 'Este aparelho e o GitHub têm versões diferentes.'); }; return; }
       }
-      // aparelho sem nada lançado: pega a versão do GitHub sem perguntar
-      if (remT > base && semAlteracoes(App.S)) { aplicarRemoto(rem); return; }
-      if (remT > base && loc > base) {
-        Sync.ocupado = false;
-        const escolha = await perguntarConflito(rem);
-        if (escolha === 'remoto') aplicarRemoto(rem);
-        else { App.S.log = unirLog(App.S.log, rem.log); await Sync.enviar(true); }
+      if (rem.versao === Sync.cfg.base) {
+        if (Sync.cfg.pendente) depois = Sync.enviar;
+        else { Sync.cfg.ultimo = Date.now(); Sync.salvarCfg(); Sync.setStatus('ok', 'Tudo sincronizado'); }
         return;
       }
-      if (remT > base) aplicarRemoto(rem);
-      else if (loc > base) enviarDepois = true;
-      else Sync.setStatus('ok', 'Tudo sincronizado');
+      // o GitHub mudou: sem pendência aqui, baixa; com pendência, conflito
+      if (!Sync.cfg.pendente || semAlteracoes(App.S)) { aplicarRemoto(rem); return; }
+      Sync.ocupado = false;
+      depois = function () { return resolverConflito(rem, 'Este aparelho tem alterações que ainda não foram enviadas, e o GitHub recebeu alterações de outro aparelho.'); };
     } catch (e) {
-      Sync.setStatus('erro', 'Erro ao baixar: ' + e.message);
+      if (e.rede) Sync.setStatus(Sync.cfg.pendente ? 'pend' : 'erro', Sync.cfg.pendente ? 'Alterações só neste aparelho (sem conexão)' : 'Sem conexão com o GitHub');
+      else Sync.setStatus('erro', 'Erro ao baixar: ' + e.message);
     } finally {
       Sync.ocupado = false;
-      if (enviarDepois) Sync.enviar(true);
+      if (depois) await depois();
     }
   };
 
-  let t = null;
-  Sync.agendar = function () {
-    if (Sync.cfg.leitura) return;
-    if (!Sync.configurado() || !Sync.cfg.auto) { if (Sync.configurado()) Sync.setStatus('pend', 'Alterações não enviadas'); return; }
-    Sync.setStatus('pend', 'Alterações a enviar…');
-    clearTimeout(t); t = setTimeout(function () { Sync.enviar(); }, 2500);
+  // ---------- modo visualização (senha de leitura): só lê, sem token ----------
+  Sync.conectarLeitura = function (gistId) {
+    Sync.cfg = { gistId: gistId, leitura: true, auto: true };
+    Sync.salvarCfg();
+  };
+  let lendo = false;
+  Sync.baixarLeitura = async function (forcar) {
+    const App = window.App;
+    if (!Sync.cfg.leitura || !Sync.cfg.gistId || lendo) return false;
+    lendo = true;
+    try {
+      Sync.setStatus('pend', 'Atualizando…');
+      const rem = await lerRemoto(null, true);
+      if (!rem.estado) throw new Error('sem dados');
+      if (rem.estado.config) delete rem.estado.config.wa; // telefone e chave do WhatsApp não ficam no aparelho de visualização
+      if (forcar || !App.S || rem.versao !== Sync.cfg.base) { Sync.cfg.base = rem.versao; App.substituirEstado(rem.estado, false); }
+      Sync.cfg.ultimo = Date.now(); Sync.salvarCfg();
+      Sync.setStatus('ok', 'Atualizado ' + hora());
+      return true;
+    } catch (e) {
+      Sync.setStatus('erro', 'Não consegui atualizar: ' + e.message);
+      return false;
+    } finally { lendo = false; }
   };
 
-  let ultimaVerif = 0;
+  Sync.conectar = function (token, gistId) {
+    Sync.cfg = { token: token, gistId: gistId, auto: true, viaSenha: true, pendente: false };
+    Sync.salvarCfg();
+    Sync.setStatus('pend', 'Conectando…');
+  };
+  Sync.criarGist = async function () {
+    const App = window.App;
+    App.S.rev = 1;
+    const g = await api('POST', '/gists', { description: 'Finanças Casa (dados do app)', public: false, files: { [ARQ]: { content: await Sync.serializar(App.S) } } });
+    Sync.cfg.gistId = g.id; Sync.cfg.base = g.history && g.history[0] && g.history[0].version; Sync.cfg.pendente = false; Sync.cfg.ultimo = Date.now();
+    Sync.salvarCfg();
+    return g.id;
+  };
+
+  let ultimaVerif = 0, intervaloLeitura = null;
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && Sync.cfg.leitura && Date.now() - ultimaVerif > 20000) { ultimaVerif = Date.now(); Sync.baixarLeitura(); return; }
-    if (document.visibilityState === 'visible' && Sync.configurado() && Sync.cfg.auto && Date.now() - ultimaVerif > 20000) {
-      ultimaVerif = Date.now(); Sync.baixar();
-    }
+    if (document.visibilityState === 'visible' && Sync.configurado() && Sync.cfg.auto && Date.now() - ultimaVerif > 20000) { ultimaVerif = Date.now(); Sync.baixar(); }
+    // ao sair da tela, tenta o envio NORMAL (com conferência); se não der tempo, fica na fila
+    if (document.visibilityState === 'hidden' && Sync.configurado() && Sync.cfg.auto && Sync.cfg.pendente) Sync.enviar();
   });
-  window.addEventListener('pagehide', function () {
-    // tenta não perder alterações pendentes ao fechar a aba
-    if (t && Sync.configurado()) { clearTimeout(t); t = null; Sync.enviar(true); }
-  });
+  window.addEventListener('online', function () { if (Sync.configurado() && Sync.cfg.pendente) { tentativa = 0; Sync.enviar(); } });
 
   Sync.iniciar = function () {
     if (Sync.cfg.leitura) {
       ultimaVerif = Date.now(); Sync.baixarLeitura();
-      setInterval(function () { if (document.visibilityState === 'visible') Sync.baixarLeitura(); }, 5 * 60 * 1000);
+      intervaloLeitura = setInterval(function () { if (document.visibilityState === 'visible') Sync.baixarLeitura(); }, 5 * 60 * 1000);
       return;
     }
-    if (Sync.configurado()) { Sync.setStatus('ok', 'Conectado'); if (Sync.cfg.auto) { ultimaVerif = Date.now(); Sync.baixar(); } }
-    else Sync.setStatus('off', 'Sincronização desligada');
+    if (Sync.configurado()) {
+      Sync.setStatus(Sync.cfg.pendente ? 'pend' : 'ok', Sync.cfg.pendente ? 'Alterações só neste aparelho' : 'Conectado');
+      if (Sync.cfg.auto) { ultimaVerif = Date.now(); Sync.baixar(); }
+    } else Sync.setStatus('off', 'Sincronização desligada');
+  };
+  // Para a sincronização e esquece tudo deste aparelho (usado por "Apagar dados deste aparelho")
+  Sync.esquecer = function () {
+    Sync.cancelarTimers();
+    if (intervaloLeitura) { clearInterval(intervaloLeitura); intervaloLeitura = null; }
+    Sync.cfg = { auto: true }; Sync.geracao = 0;
+    try { localStorage.removeItem(CHAVE); localStorage.removeItem(CHAVE_REC); } catch (e) { /* ignore */ }
+    Sync.setStatus('off', 'Sincronização desligada');
   };
 
   // ---------- bloco da aba Ajustes ----------
   Sync.temViaSenha = function () { return !!(window.DADOS_CRIPT && window.DADOS_CRIPT.sync); };
   Sync.html = function () {
     const App = window.App, c = Sync.cfg;
+    const rec = Sync.recuperacao();
+    const recHtml = rec ? '<p class="nota">Há uma cópia guardada do conflito de ' + new Date(rec.em).toLocaleString('pt-BR') + '.</p><div class="linha-btns"><button class="btn" data-act="syncRecBaixar">⬇ Baixar a cópia guardada</button>' +
+      (c.conflito ? '<button class="btn pri" data-act="syncAgora">Resolver o conflito</button>' : '<button class="btn" data-act="syncRecLimpar">Descartar a cópia</button>') + '</div>' : '';
     if (Sync.temViaSenha()) {
       const ult = c.ultimo ? new Date(c.ultimo).toLocaleString('pt-BR') : '—';
       return '<div class="card" id="cfgSync"><h3>Sincronização entre aparelhos</h3>' +
         (Sync.configurado()
           ? '<p><span class="tag ok">ligada</span> Tudo o que você fizer aqui vai para o GitHub e aparece nos outros aparelhos.</p><p class="nota" id="syncMsg">' + App.esc(Sync.msg) + ' · último envio/recebimento: ' + ult + '</p>' +
+            (c.pendente ? '<p class="nota"><span class="tag or">alterações só neste aparelho</span></p>' : '') +
             '<div class="linha-btns"><button class="btn pri" data-act="syncAgora">🔄 Sincronizar agora</button><button class="btn perigo" data-act="syncSair">Desligar neste aparelho</button></div>'
-          : '<p><span class="tag bad">desligada neste aparelho</span> Digite a senha para ligar.</p><div class="linha-btns"><button class="btn pri" data-act="syncSenha">🔑 Ligar com a senha</button></div>') + '</div>';
+          : '<p><span class="tag bad">desligada neste aparelho</span> Digite a senha para ligar.</p><div class="linha-btns"><button class="btn pri" data-act="syncSenha">🔑 Ligar com a senha</button></div>') + recHtml + '</div>';
     }
     return '<div class="card"><h3>Sincronizar PC e celular (GitHub Gist)</h3>' +
       '<p class="nota" id="syncMsg">' + App.esc(Sync.msg) + '</p>' +
@@ -239,7 +385,7 @@
       '<label class="check" style="margin:8px 0"><input type="checkbox" id="syncAuto"' + (c.auto ? ' checked' : '') + '> Sincronizar sozinho (ao abrir e a cada alteração)</label>' +
       '<div class="linha-btns"><button class="btn pri" data-act="syncConectar">Salvar e conectar</button>' +
       '<button class="btn" data-act="syncEnviar">⬆ Enviar agora</button><button class="btn" data-act="syncBaixar">⬇ Baixar agora</button>' +
-      '<button class="btn perigo" data-act="syncSair">Desconectar</button></div>' + '</div>';
+      '<button class="btn perigo" data-act="syncSair">Desconectar</button></div>' + recHtml + '</div>';
   };
 
   function lerCampos() {
@@ -252,7 +398,7 @@
     App.acts.syncConectar = async function () {
       lerCampos();
       if (!Sync.cfg.token) { App.toast('Cole o token'); return; }
-      Sync.cfg.remotoEm = 0; Sync.salvarCfg();
+      delete Sync.cfg.base; Sync.salvarCfg();
       if (!Sync.cfg.gistId) {
         if (!App.S) { App.toast('Sem dados aqui. Para usar dados de outro aparelho, cole o ID do Gist.'); return; }
         try { Sync.setStatus('pend', 'Criando Gist…'); const id = await Sync.criarGist(); Sync.setStatus('ok', 'Conectado. ID do Gist: ' + id); App.render(); App.toast('Gist criado. Use este ID no celular: ' + id); }
@@ -262,16 +408,18 @@
         App.render();
       }
     };
-    App.acts.syncEnviar = function () { lerCampos(); Sync.salvarCfg(); Sync.enviar(); };
+    App.acts.syncEnviar = function () { lerCampos(); Sync.cfg.pendente = true; Sync.salvarCfg(); Sync.enviar(); };
     App.acts.syncBaixar = function () {
       lerCampos(); Sync.salvarCfg();
       App.confirmar('Baixar do GitHub substitui os dados deste aparelho. Continuar?', function () { Sync.baixar(true); }, 'Baixar');
     };
     App.acts.syncSair = function () {
       App.confirmar('Desconectar remove o token deste aparelho (os dados continuam aqui e no Gist).', function () {
-        Sync.cfg = { auto: true }; Sync.salvarCfg(); Sync.setStatus('off', 'Sincronização desligada'); App.render();
+        Sync.cancelarTimers(); Sync.cfg = { auto: true }; Sync.salvarCfg(); Sync.setStatus('off', 'Sincronização desligada'); App.render();
       }, 'Desconectar');
     };
+    App.acts.syncRecBaixar = function () { Sync.baixarRecuperacao(); };
+    App.acts.syncRecLimpar = function () { App.confirmar('Descartar a cópia guardada do conflito?', function () { Sync.limparRecuperacao(); App.render(); }, 'Descartar'); };
   }
   function pedirSenhaSync() {
     const App = window.App;
@@ -292,12 +440,13 @@
     const App = window.App;
     App.acts.syncSenha = pedirSenhaSync;
     App.acts.syncAgora = function () { Sync.baixar().then(function () { App.render(); }); };
-    // aparelho que já tinha dados mas ainda não sincroniza: faixa pedindo a senha
     const r = App.render;
     App.render = function () {
       r();
-      if (App.S && App.tab === 'mes' && Sync.temViaSenha() && !Sync.configurado()) {
+      if (App.S && App.tab === 'mes' && Sync.temViaSenha() && !Sync.configurado() && !Sync.cfg.leitura) {
         App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncSenha"><span class="faixa-ico">⟳</span><span><b>Ligue a sincronização</b></span><span class="faixa-seta">›</span></button>');
+      } else if (App.S && App.tab === 'mes' && Sync.cfg.conflito) {
+        App.$('#app').insertAdjacentHTML('afterbegin', '<button class="faixa-alerta" data-act="syncAgora"><span class="faixa-ico">⚠</span><span><b>Conflito de sincronização: toque para escolher</b></span><span class="faixa-seta">›</span></button>');
       }
     };
   };

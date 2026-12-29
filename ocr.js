@@ -1,9 +1,11 @@
 /* Finanças Casa — lê foto ou print de gasto no próprio aparelho (Tesseract.js) e preenche o "Novo gasto".
-   A imagem não sai do aparelho: só o programa de leitura é baixado (1ª vez) e fica guardado. */
+   A imagem não sai do aparelho. O leitor e o idioma vêm do próprio site (vendor/, versões em vendor/VERSOES.md). */
 (function () {
   'use strict';
   const FC = window.FC, App = window.App;
-  const LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  // tudo do próprio site (vendor/), nada de CDN (AIS-FC-06)
+  const BASE = new URL('vendor/', document.baseURI).href;
+  const LIB = BASE + 'tesseract/tesseract.min.js';
   let carregando = null, worker = null, progresso = function () {};
 
   function carregar() {
@@ -13,10 +15,13 @@
       const s = document.createElement('script');
       s.src = LIB; s.async = true;
       s.onload = function () { ok(); };
-      s.onerror = function () { erro(new Error('sem internet para baixar o leitor')); };
+      s.onerror = function () { erro(new Error('leitor indisponível')); };
       document.head.appendChild(s);
     }).then(function () {
-      return window.Tesseract.createWorker('por', 1, { logger: function (m) { progresso(m); } });
+      return window.Tesseract.createWorker('por', 1, {
+        workerPath: BASE + 'tesseract/worker.min.js', corePath: BASE + 'tesseract-core/', langPath: BASE + 'tessdata/',
+        workerBlobURL: false, gzip: true, logger: function (m) { progresso(m); }
+      });
     }).then(function (w) { worker = w; return w; })
       .catch(function (e) { carregando = null; throw e; });
     return carregando;
@@ -66,11 +71,11 @@
         if (r.valor != null) { form.valor.value = App.num(r.valor); form.valor.dispatchEvent(new Event('input')); }
         if (r.desc) form.desc.value = r.desc;
         if (r.data && form.data) form.data.value = r.data;
-        if (r.cartaoId) { const b = form.querySelector('#lcCartoes [data-c="' + r.cartaoId + '"]'); if (b) b.click(); }
+        if (r.cartaoId) { const b = form.querySelector('#lcCartoes [data-c="' + App.esc(r.cartaoId) + '"]'); if (b) b.click(); }
         if (r.cat) { const b = form.querySelector('#lcCats [data-cat="' + r.cat.replace(/"/g, '') + '"]'); if (b) b.click(); }
         // mais de um valor na imagem: deixa escolher com um toque
         if (r.valores.length > 1) {
-          vals.innerHTML = r.valores.map(function (v) { return '<button type="button" class="chip' + (v === r.valor ? ' ativo' : '') + '" data-v="' + v + '">' + App.fmt(v) + '</button>'; }).join('');
+          vals.innerHTML = r.valores.map(function (v) { return '<button type="button" class="chip' + (v === r.valor ? ' ativo' : '') + '" data-v="' + App.esc(v) + '">' + App.fmt(v) + '</button>'; }).join('');
           vals.onclick = function (ev) {
             const b = ev.target.closest('[data-v]'); if (!b) return; ev.preventDefault();
             form.valor.value = App.num(+b.dataset.v);

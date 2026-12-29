@@ -40,13 +40,13 @@
       return '<div class="item ' + x.nivel + '">' + App.dataBadge(x.ct.venc) +
         '<div style="min-width:0"><div class="nome">' + App.esc(x.nome) + '</div><div class="sub"><span class="tag prazo">' + App.textoPrazo(x.dias) + '</span><span>' + FC.nomeMesCurto(x.k) + '</span></div></div>' +
         '<div class="valor">' + App.fmt(x.valor) + '</div>' +
-        '<button type="button" class="btn-pagar" data-pagar-k="' + x.k + '" data-pagar-id="' + x.ct.id + '" title="Marcar como paga">✓</button></div>';
+        '<button type="button" class="btn-pagar" data-pagar-k="' + App.esc(x.k) + '" data-pagar-id="' + App.esc(x.ct.id) + '" title="Marcar como paga">✓</button></div>';
     }).join('');
     App.modal({
       titulo: lst.length ? 'Contas para pagar (' + lst.length + ')' : 'Nenhuma conta perto de vencer',
       corpo: (lst.length ? '<div class="lista">' + linhas + '</div>' : '<div class="vazio">Nada vencido nem vencendo nos próximos ' + JANELA_PAINEL + ' dias ✓</div>') +
         '<div class="linha-btns" style="margin-top:4px">' +
-        (lst.length ? '<a class="btn ok" id="btnWa" target="_blank" rel="noopener" href="' + linkWa(wa.fone) + '">Enviar no WhatsApp</a>' : '') +
+        (lst.length ? '<a class="btn ok" id="btnWa" target="_blank" rel="noopener" href="' + App.esc(linkWa(wa.fone)) + '">Enviar no WhatsApp</a>' : '') +
         (notifSuportada() && Notification.permission !== 'granted' ? '<button type="button" class="btn" id="btnNotif">🔔 Ativar avisos do navegador</button>' : '') +
         '<button type="button" class="btn" id="btnCfgWa">⚙️ WhatsApp automático</button></div>',
       aoAbrir: function (f) {

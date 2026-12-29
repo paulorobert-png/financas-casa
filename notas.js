@@ -50,13 +50,13 @@
   async function usarBruta(bruta, salt, guardar) {
     chave = await crypto.subtle.importKey('raw', bruta, 'AES-GCM', false, ['encrypt', 'decrypt']);
     chaveSalt = salt;
-    if (guardar) { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify({ salt: salt, k: paraB64(bruta) })); } catch (e) { /* sem espaço */ } }
+    if (guardar && !App.apagando) { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify({ salt: salt, k: paraB64(bruta) })); } catch (e) { /* sem espaço */ } }
     return chave;
   }
   function cfg() { return App.S && App.S.notasCfg; }
   // tenta abrir a chave com uma senha (principal ou de visualização)
-  async function desembrulhar(senha) {
-    const c = cfg(); if (!c || !senha) return null;
+  async function desembrulhar(senha, cfgObj) {
+    const c = cfgObj || cfg(); if (!c || !senha) return null;
     for (const w of [c.p, c.l]) {
       if (!w) continue;
       try {
@@ -75,6 +75,28 @@
     } catch (e) { /* ignore */ }
     if (App.notasSenha) { const k = await desembrulhar(App.notasSenha); if (k) return k; }
     return null;
+  }
+  // Chave para um notasCfg qualquer (ex.: o que veio do Gist), sem perguntar nada: memória, aparelho ou senha da sessão.
+  async function chaveDe(cfgObj) {
+    if (!cfgObj || !cfgObj.salt) return null;
+    if (chave && chaveSalt === cfgObj.salt) return chave;
+    try {
+      const g = JSON.parse(localStorage.getItem(CHAVE_LOCAL) || 'null');
+      if (g && g.salt === cfgObj.salt) return usarBruta(deB64(g.k), g.salt, false);
+    } catch (e) { /* ignore */ }
+    if (App.notasSenha) return desembrulhar(App.notasSenha, cfgObj);
+    return null;
+  }
+  // Cifra/decifra um JSON com a chave das notas (usado nos reembolsos que vão para o Gist, AIS-FC-05)
+  async function cifrarJSON(k, obj, salt) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(JSON.stringify(obj))));
+    return { v: 1, alg: 'AES-GCM', chave: salt, iv: paraB64(iv), ct: paraB64(ct) };
+  }
+  async function decifrarJSON(k, env) {
+    if (!env || env.v !== 1 || typeof env.iv !== 'string' || typeof env.ct !== 'string') throw new Error('bloco cifrado inválido');
+    const t = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(env.iv) }, k, deB64(env.ct));
+    return JSON.parse(new TextDecoder().decode(t));
   }
   function chaveDisponivel() {
     const c = cfg(); if (!c) return false;
@@ -193,9 +215,16 @@
     const nomeP = function (i) { return 'nota-' + (i + 1) + '.txt'; };
     msg('Enviando 1/' + partes.length + '…');
     let g = await rede.criar('Finanças Casa · nota (cifrada)', { [nomeP(0)]: { content: partes[0] } });
-    for (let i = 1; i < partes.length; i++) { msg('Enviando ' + (i + 1) + '/' + partes.length + '…'); g = await rede.editar(g.id, { [nomeP(i)]: { content: partes[i] } }); }
-    const urls = partes.map(function (p, i) { const f = g.files && g.files[nomeP(i)]; return f && f.raw_url; });
-    if (urls.some(function (u) { return !u; })) throw new Error('GitHub não devolveu os links');
+    let urls;
+    try {
+      for (let i = 1; i < partes.length; i++) { msg('Enviando ' + (i + 1) + '/' + partes.length + '…'); g = await rede.editar(g.id, { [nomeP(i)]: { content: partes[i] } }); }
+      urls = partes.map(function (p, i) { const f = g.files && g.files[nomeP(i)]; return f && f.raw_url; });
+      if (urls.some(function (u) { return !u; })) throw new Error('GitHub não devolveu os links');
+    } catch (e) {
+      // envio pela metade: apaga o Gist recém-criado; se nem isso der, guarda para apagar depois (AIS-FC-08)
+      try { await rede.apagar(g.id); } catch (e2) { orfaos.adicionar(g.id); }
+      throw e;
+    }
     const meta = { id: FC.uid(), g: g.id, nome: String(arq.name || 'nota').slice(0, 80), tipo: arq.type || 'application/octet-stream', tam: arq.size, partes: urls, em: App.hojeISO() };
     App.mudar(function () { const o = acharDono(ref), c = campoDe(ref); if (o) o[c] = (o[c] || []).concat([meta]); });
     return meta;
@@ -207,11 +236,33 @@
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: tudo.subarray(0, 12) }, k, tudo.subarray(12)));
   }
 
+  // Apaga os Gists de uma lista de anexos. Devolve os que falharam (para manter como "remoção pendente").
+  async function apagarAnexos(lista) {
+    const falhas = [];
+    for (const m of lista || []) { try { await rede.apagar(m.g); } catch (e) { falhas.push(m); } }
+    return falhas;
+  }
+  // Gists de envios que falharam pela metade e não puderam ser apagados na hora (só neste aparelho)
+  const CHAVE_ORFAOS = 'financasCasa.anexosOrfaos';
+  const orfaos = {
+    lista: function () { try { const l = JSON.parse(localStorage.getItem(CHAVE_ORFAOS) || '[]'); return Array.isArray(l) ? l.filter(function (x) { return typeof x === 'string'; }) : []; } catch (e) { return []; } },
+    gravar: function (l) { if (App.apagando) return; try { if (l.length) localStorage.setItem(CHAVE_ORFAOS, JSON.stringify(l)); else localStorage.removeItem(CHAVE_ORFAOS); } catch (e) { /* sem espaço */ } },
+    adicionar: function (id) { const l = orfaos.lista(); if (l.indexOf(id) < 0) l.push(id); orfaos.gravar(l); },
+    limpar: async function () {
+      if (!window.Sync || !window.Sync.cfg.token) return 0;
+      const restam = [];
+      for (const id of orfaos.lista()) { try { await rede.apagar(id); } catch (e) { restam.push(id); } }
+      orfaos.gravar(restam);
+      return restam.length;
+    }
+  };
+
   // ---------- telas ----------
   function refDe(el) { return { tipo: el.dataset.tipo, id: el.dataset.id, k: el.dataset.k || null }; }
-  function attrs(tipo, id, k) { return ' data-tipo="' + tipo + '" data-id="' + id + '"' + (k ? ' data-k="' + k + '"' : ''); }
+  function attrs(tipo, id, k) { return ' data-tipo="' + App.esc(tipo) + '" data-id="' + App.esc(id) + '"' + (k ? ' data-k="' + App.esc(k) + '"' : ''); }
   App.notas = {
     rede: rede, enviarArquivo: enviarArquivo, baixarBytes: baixarBytes, desembrulhar: desembrulhar, garantirChave: garantirChave,
+    apagarAnexos: apagarAnexos, orfaos: orfaos, chaveDe: chaveDe, cifrarJSON: cifrarJSON, decifrarJSON: decifrarJSON, chaveDisponivel: chaveDisponivel,
     esquecerChave: function () { chave = null; chaveSalt = null; try { localStorage.removeItem(CHAVE_LOCAL); } catch (e) { /* ignore */ } },
     // etiqueta 📎 no item (toque abre as notas, também no modo visualização)
     tagHTML: function (tipo, id, k, lst) { const n = (lst || []).length; return n ? '<span class="tag nota" data-act="notasItem"' + attrs(tipo, id, k) + '>' + iconeDe(tipo) + ' ' + n + '</span>' : ''; },
@@ -227,9 +278,10 @@
     const lst = o[campoDe(ref)] || [];
     const linhas = lst.map(function (n) {
       return '<div class="nota-linha"><div style="min-width:0"><div class="nome">' + (/^image\//.test(n.tipo) ? '🖼️ ' : '📄 ') + App.esc(n.nome) + '</div>' +
-        '<div class="sub"><span class="tag">' + tamTxt(n.tam) + '</span><span class="tag">enviada ' + App.dataCurta(n.em) + '</span></div></div>' +
-        '<button type="button" class="btn" data-act="notaBaixar" data-nid="' + n.id + '">⬇ Abrir</button>' +
-        (App.leitura ? '' : '<button type="button" class="btn perigo" data-act="notaRemover" data-nid="' + n.id + '">✕</button>') + '</div>';
+        '<div class="sub"><span class="tag">' + tamTxt(n.tam) + '</span><span class="tag">enviada ' + App.dataCurta(n.em) + '</span>' +
+        (n.removerPendente ? '<span class="tag bad">remoção pendente</span>' : '') + '</div></div>' +
+        '<button type="button" class="btn" data-act="notaBaixar" data-nid="' + App.esc(n.id) + '">⬇ Abrir</button>' +
+        (App.leitura ? '' : '<button type="button" class="btn perigo" data-act="notaRemover" data-nid="' + App.esc(n.id) + '" aria-label="' + (n.removerPendente ? 'Tentar remover de novo' : 'Remover') + ' ' + App.esc(n.nome) + '">✕</button>') + '</div>';
     }).join('') || '<div class="vazio">Nenhuma nota anexada</div>';
     App.modal({
       titulo: iconeDe(ref.tipo) + ' ' + nomeDono(ref, o), folha: true,
@@ -297,9 +349,13 @@
     const ref = aberto, o = acharDono(ref), meta = o && (o[campoDe(ref)] || []).find(function (n) { return n.id === el.dataset.nid; });
     if (!meta) return;
     App.confirmar('Remover a nota "' + meta.nome + '"? Ela será apagada do GitHub.', function () {
-      rede.apagar(meta.g).catch(function () { /* sem internet: o Gist fica órfão, mas a nota sai da lista */ }).then(function () {
+      // a referência só sai depois que o GitHub confirmar a exclusão (AIS-FC-08)
+      rede.apagar(meta.g).then(function () {
         App.mudar(function () { const d = acharDono(ref); if (d) d[campoDe(ref)] = (d[campoDe(ref)] || []).filter(function (n) { return n.id !== meta.id; }); });
         App.toast('Nota removida'); setTimeout(function () { abrirLista(ref); }, 30);
+      }, function () {
+        App.mudar(function () { const d = acharDono(ref); const n = d && (d[campoDe(ref)] || []).find(function (x) { return x.id === meta.id; }); if (n) n.removerPendente = true; });
+        App.toast('Não consegui apagar no GitHub: remoção pendente. Tente de novo com internet.'); setTimeout(function () { abrirLista(ref); }, 30);
       });
     }, 'Remover');
   };

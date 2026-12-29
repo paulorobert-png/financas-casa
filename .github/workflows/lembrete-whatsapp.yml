@@ -5,27 +5,30 @@ on:
     - cron: '0 11 * * *'   # 08:00 em Brasília
   workflow_dispatch:
 
+# AIS-FC-12: só leitura do repositório. O passo que reativava o agendamento (actions: write) saiu;
+# se o GitHub desligar o agendamento por inatividade (60 dias sem commit), reative em Actions > Lembrete WhatsApp > Enable.
 permissions:
   contents: read
-  actions: write
+
+concurrency:
+  group: lembrete-whatsapp
+  cancel-in-progress: false
 
 jobs:
   avisar:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 20
+      # o script nunca imprime valores, nomes, telefone ou chave (testado em testes/teste-avisos.js)
       - name: Enviar lembrete das contas
         env:
           GIST_ID: ${{ secrets.GIST_ID }}
           WA_FONE: ${{ secrets.WA_FONE }}
           WA_APIKEY: ${{ secrets.WA_APIKEY }}
         run: node ferramentas/lembrete-whatsapp.js
-      # O GitHub desliga agendamentos de repositórios sem commits há 60 dias; isto mantém ligado.
-      - name: Manter o agendamento ativo
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/lembrete-whatsapp.yml/enable" || true

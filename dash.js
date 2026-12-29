@@ -45,7 +45,7 @@
     let mes = '', h = '';
     lst.forEach(function (x, i) {
       if (x.k !== mes) { mes = x.k; const sub = lst.filter(function (y) { return y.k === mes; }).reduce(function (s, y) { return s + y.valor; }, 0); h += '<div class="secao-tit">' + FC.nomeMes(mes) + '<span class="dir">' + App.fmt(sub) + '</span></div>'; }
-      h += '<div class="item sem-data clic' + (x.cor ? ' cor-' + x.cor : '') + '" data-ir="' + i + '"><div style="min-width:0"><div class="nome">' + App.esc(x.desc) + '</div>' +
+      h += '<div class="item sem-data clic' + (x.cor ? ' cor-' + App.esc(x.cor) : '') + '" data-ir="' + i + '"><div style="min-width:0"><div class="nome">' + App.esc(x.desc) + '</div>' +
         ((geral || x.parc) ? '<div class="sub">' + (geral ? '<span class="tag blue">💳 ' + App.esc(x.cartao) + '</span>' : '') + (x.parc ? '<span class="tag or">' + App.esc(x.parc) + '</span>' : '') + '</div>' : '') +
         '</div><div class="valor">' + App.fmt(x.valor) + App.quandoHTML(App.dataCurta(x.data)) + '</div><span></span></div>';
     });
@@ -68,7 +68,7 @@
       const ativo = main.querySelector('.cartao-tab.ativo'), abas = main.querySelector('.cartao-tabs');
       if (ativo && abas) abas.scrollLeft = Math.max(0, ativo.offsetLeft - abas.offsetLeft - 12);
       const act = x.cid ? 'editarCompra' : 'editarAjuste', id = x.cid || x.ajusteId;
-      const alvo = Array.prototype.find.call(main.querySelectorAll('[data-act="' + act + '"]'), function (el) { return el.dataset.id === id; });
+      const alvo = Array.prototype.find.call(main.querySelectorAll('[data-act="' + App.esc(act) + '"]'), function (el) { return el.dataset.id === id; });
       if (!alvo) { App.toast('Compra não encontrada neste mês'); return; }
       alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
       alvo.classList.add('achado');
@@ -125,7 +125,7 @@
     const mn = Math.min.apply(null, nums.concat(0)), mx = Math.max.apply(null, nums), amp = (mx - mn) || 1;
     const pts = []; v.forEach(function (x, i) { if (x != null) pts.push([i / (v.length - 1) * 100, 30 - (x - mn) / amp * 26 - 2]); });
     const d = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join(' ');
-    return '<svg class="spark" viewBox="0 0 100 32" preserveAspectRatio="none"><path d="' + d + ' L' + pts[pts.length - 1][0].toFixed(1) + ' 32 L' + pts[0][0].toFixed(1) + ' 32 Z" fill="' + cor + '" opacity=".12"/><path d="' + d + '" fill="none" stroke="' + cor + '" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+    return '<svg class="spark" viewBox="0 0 100 32" preserveAspectRatio="none"><path d="' + d + ' L' + pts[pts.length - 1][0].toFixed(1) + ' 32 L' + pts[0][0].toFixed(1) + ' 32 Z" fill="' + cor + '" opacity=".12"/><path d="' + App.esc(d) + '" fill="none" stroke="' + cor + '" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
   }
   function barrinhas(lista, total) {
     return '<div class="t-barras">' + lista.slice(0, 3).map(function (x, i) {
@@ -188,7 +188,7 @@
     return '<div class="t-tit">' + App.esc(t.tit) + '<span class="t-gira">⟳</span></div><div class="t-corpo">' + t.frente + '</div>';
   }
   function tileHTML(t) {
-    return '<div class="flip" data-act="zoom" data-id="' + t.id + '" style="--ac:' + t.cor + '"><div class="flip-in"><div class="face frente">' + frenteHTML(t) + '</div></div></div>';
+    return '<div class="flip" data-act="zoom" data-id="' + App.esc(t.id) + '" style="--ac:' + t.cor + '"><div class="flip-in"><div class="face frente">' + frenteHTML(t) + '</div></div></div>';
   }
   let rotuloPeriodo = '';
 
@@ -199,7 +199,7 @@
     return '<div class="card" style="margin-bottom:12px"><div class="filtros"><b class="mono" style="letter-spacing:.12em">DASH</b>' +
       '<select data-chg="dashAno" aria-label="Ano">' + p.anos.map(function (a) { return '<option' + (a === p.ano ? ' selected' : '') + '>' + a + '</option>'; }).join('') + '</select>' +
       '<span class="pill-mes"><button data-act="dashPill" data-m=""' + (p.mes ? '' : ' class="ativo"') + '>ANO</button>' +
-      FC.MESES_CURTO.map(function (n, i) { const k = FC.mesKey(+p.ano, i + 1); const cl = (String(i + 1) === String(p.mes) ? 'ativo' : '') + (S.meses[k] ? '' : ' sem'); return '<button data-act="dashPill" data-m="' + (i + 1) + '" class="' + cl + '">' + n.toUpperCase() + '</button>'; }).join('') + '</span>' +
+      FC.MESES_CURTO.map(function (n, i) { const k = FC.mesKey(+p.ano, i + 1); const cl = (String(i + 1) === String(p.mes) ? 'ativo' : '') + (S.meses[k] ? '' : ' sem'); return '<button data-act="dashPill" data-m="' + App.esc((i + 1)) + '" class="' + App.esc(cl) + '">' + n.toUpperCase() + '</button>'; }).join('') + '</span>' +
       '<span class="nota">' + App.esc(rotulo) + '</span></div></div>' +
       '<div class="secao-tit">Visão geral</div><div class="tiles">' + tiles.filter(function (t) { return t.grupo === 'geral'; }).map(tileHTML).join('') + '</div>' +
       '<div class="secao-tit">Cartões de crédito por tipo de gasto</div><div class="tiles">' + tiles.filter(function (t) { return t.grupo === 'cat'; }).map(tileHTML).join('') + '</div>';
@@ -235,6 +235,8 @@
     const r = el.getBoundingClientRect();
     const ov = document.createElement('div');
     ov.className = 'zoom-fundo';
+    // AIS-FC-11: o cartão aberto é um diálogo (nome, foco dentro e volta ao cartão ao fechar)
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', t.tit);
     const versoHTML = '<div class="t-tit">' + App.esc(t.tit) + '<span class="nota zoom-per">' + App.esc(rotuloPeriodo) + '</span><button type="button" class="btn peq zoom-x">✕ Fechar</button></div>' +
       '<div class="zoom-corpo' + (t.tabela ? ' so-tabela' : '') + '">' + (t.tabela ? t.tabela : '<div class="zoom-graf"><canvas id="gz"></canvas></div><div class="zoom-lado tabela-wrap" id="zoomLado"></div>') + '</div>';
     ov.innerHTML = '<div class="zoom-card" style="--ac:' + t.cor + '"><div class="flip-in"><div class="face frente">' + frenteHTML(t) + '</div></div></div>';
@@ -247,7 +249,10 @@
     requestAnimationFrame(function () { ov.classList.add('aberto'); pos(card, alvo()); });
     zoom = { ov: ov, card: card, el: el, t: t, chart: null };
     // giro: vira até ficar de lado, troca o conteúdo e termina de virar (o texto nunca fica espelhado)
-    girar(card, function () { card.querySelector('.face').className = 'face verso'; card.querySelector('.face').innerHTML = versoHTML; });
+    girar(card, function () {
+      card.querySelector('.face').className = 'face verso'; card.querySelector('.face').innerHTML = versoHTML;
+      const x = card.querySelector('.zoom-x'); if (x) x.focus({ preventScroll: true });
+    });
     ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('.zoom-x')) fecharZoom(); });
     setTimeout(function () {
       if (!zoom || zoom.t !== t || t.tabela) return;
@@ -289,8 +294,21 @@
     });
     z.ov.classList.remove('aberto');
     pos(z.card, z.el.getBoundingClientRect());
-    setTimeout(function () { z.ov.remove(); z.el.style.visibility = ''; document.body.classList.remove('com-zoom'); }, 800);
+    setTimeout(function () {
+      z.ov.remove(); z.el.style.visibility = ''; document.body.classList.remove('com-zoom');
+      if (z.el.isConnected) { try { z.el.focus({ preventScroll: true }); } catch (e) { /* sem foco */ } }
+    }, 800);
   }
+  // Tab não sai do cartão aberto
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Tab' || !zoom || !App.$('#modalFundo').hidden) return;
+    const fs = Array.prototype.filter.call(zoom.ov.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])'), function (x) { return x.offsetParent !== null; });
+    if (!fs.length) return;
+    const pri = fs[0], ult = fs[fs.length - 1];
+    if (!zoom.ov.contains(document.activeElement)) { ev.preventDefault(); pri.focus(); }
+    else if (ev.shiftKey && document.activeElement === pri) { ev.preventDefault(); ult.focus(); }
+    else if (!ev.shiftKey && document.activeElement === ult) { ev.preventDefault(); pri.focus(); }
+  });
   function fecharZoomJa() {
     if (!zoom) return;
     const z = zoom; zoom = null;

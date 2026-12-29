@@ -32,7 +32,13 @@ Tudo que é lançado, pago, alterado ou removido entra na aba **Histórico** (co
 4. No celular: abra o link e use "Adicionar à tela inicial".
 
 ## Testes
+Só dados sintéticos (`testes/fixtures/estado-sintetico.js`, senhas de teste) e GitHub simulado: nenhum teste lê a planilha,
+o `dados.js` real, senha, token ou Gist de verdade, e qualquer pedido para fora do computador faz o teste falhar.
 ```
-node testes/teste-core.js "<planilha.csv>"
-node testes/e2e.js "<planilha.csv>"     (usa o Edge headless)
+node testes/rodar-testes.js todos        (ou: sintaxe | nucleo | seguranca | sync | e2e | explorar)
 ```
+- Usa o Edge (ou Chrome) headless. Termina com `FINAL: OK` (código 0) ou `FINAL: FALHOU` (código 1).
+- Confere que o `dados.js` ficou igual (SHA-256 antes e depois).
+- Prints e perfis do navegador ficam em `%TEMP%\financas-casa-testes\<execução>\` e são apagados no fim.
+  Para conferir os prints: `$env:FC_MANTER_PRINTS='1'` antes de rodar.
+- No GitHub, `.github/workflows/testes.yml` roda a suíte completa a cada push e pull request (sem secrets, só leitura).

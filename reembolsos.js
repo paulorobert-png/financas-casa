@@ -27,7 +27,7 @@
     return App.notas ? App.notas.tagHTML('reembolso', r.id, null, r.notas) + App.notas.tagHTML('reembComp', r.id, null, r.comprov) : '';
   }
   function bloco(r, comMes) {
-    return '<div class="item sem-data clic" data-act="abrirReemb" data-id="' + r.id + '"><div style="min-width:0"><div class="nome">' + App.esc(r.nome) + '</div>' +
+    return '<div class="item sem-data clic" data-act="abrirReemb" data-id="' + App.esc(r.id) + '"><div style="min-width:0"><div class="nome">' + App.esc(r.nome) + '</div>' +
       '<div class="sub">' + (comMes ? '<span class="tag">' + FC.nomeMesCurto(r.k) + '</span>' : '') + tagsEtapa(r) + anexosTags(r) + '</div></div>' +
       '<div class="valor">' + App.fmt(r.valor) + App.quandoHTML(r.pagoEm ? 'pago ' + App.dataCurta(r.pagoEm) : '') + '</div><span></span></div>';
   }
@@ -45,8 +45,24 @@
     }).join('') + '</div>';
   }
   App.acts.reembFase = function (el) { App.ui.reembFase = el.dataset.f || ''; App.render(); };
+  // Reembolsos vindos do Gist cifrados e ainda não abertos neste aparelho (AIS-FC-05)
+  function bloqueado() { return !!(App.S.reembolsosCifrado && !lista().length); }
+  App.acts.reembDesbloquear = function () {
+    if (!App.notas) return;
+    App.notas.garantirChave().then(async function (k) {
+      if (!k) return;
+      try {
+        window.Sync.abrirReembolsos(App.S, await App.notas.decifrarJSON(k, App.S.reembolsosCifrado));
+        App.salvar(false); App.render(); App.toast('Reembolsos abertos');
+      } catch (e) { App.toast('Não consegui abrir os reembolsos com esta chave'); }
+    });
+  };
   App.views.reembolsos = function () {
     const k = App.cur;
+    if (bloqueado()) {
+      return '<div class="card vazio"><p>🔒 Os reembolsos estão protegidos neste aparelho.</p>' +
+        '<button class="btn pri" data-act="reembDesbloquear">Abrir com a senha</button></div>';
+    }
     const ord = function (a, b) { return (a.pagoEm || a.k) < (b.pagoEm || b.k) ? -1 : 1; };
     const doMes = lista().filter(function (r) { return r.k === k; }).sort(ord);
     const soma = function (arr, f) { return FC.r2(arr.reduce(function (s, r) { return s + (Number(f(r)) || 0); }, 0)); };
@@ -98,13 +114,16 @@
   }
   App.acts.novoReemb = function () {
     const k = App.cur;
+    if (bloqueado()) { App.acts.reembDesbloquear(); return; }
+    // os reembolsos vão cifrados para o Gist: sem a chave das notas neste aparelho, pede a senha (ou ativa) antes
+    if (App.notas && !App.notas.chaveDisponivel()) { App.notas.garantirChave().then(function (kk) { if (kk) App.acts.novoReemb(); }); return; }
     App.modal({
       titulo: 'Novo reembolso · ' + FC.nomeMesCurto(k),
       corpo: '<label class="campo"><span>Nota fiscal (PDF ou foto)</span><input type="file" name="arqNf" accept="application/pdf,.pdf,image/*"></label>' +
         '<div id="nfSt" class="ocr-status" hidden></div><div class="chips" id="nfVals"></div>' +
         App.campo('Consulta ou para quem', 'nome', '', 'autofocus placeholder="Ex.: Pediatra Davi"') +
         '<div class="form-linha">' + App.campoValor('Valor pago', 'valor', '') +
-        '<label class="campo"><span>Data do pagamento</span><input type="date" name="pagoEm" value="' + dataPadrao(k) + '"></label></div>',
+        '<label class="campo"><span>Data do pagamento</span><input type="date" name="pagoEm" value="' + App.esc(dataPadrao(k)) + '"></label></div>',
       aoAbrir: function (f) {
         const inp = f.querySelector('[name=arqNf]'), st = f.querySelector('#nfSt'), vals = f.querySelector('#nfVals');
         const val = f.querySelector('[name=valor]'), dt = f.querySelector('[name=pagoEm]');
@@ -120,7 +139,7 @@
             if (r.valor != null && (!val.value.trim() || val.dataset.auto)) { val.value = App.num(r.valor); val.dataset.auto = '1'; }
             if (r.data && (!dt.value || dt.dataset.auto)) { dt.value = r.data; dt.dataset.auto = '1'; }
             if (r.valores.length > 1) {
-              vals.innerHTML = r.valores.map(function (v) { return '<button type="button" class="chip' + (v === r.valor ? ' ativo' : '') + '" data-v="' + v + '">' + App.fmt(v) + '</button>'; }).join('');
+              vals.innerHTML = r.valores.map(function (v) { return '<button type="button" class="chip' + (v === r.valor ? ' ativo' : '') + '" data-v="' + App.esc(v) + '">' + App.fmt(v) + '</button>'; }).join('');
               vals.onclick = function (ev) {
                 const b = ev.target.closest('[data-v]'); if (!b) return; ev.preventDefault();
                 val.value = App.num(+b.dataset.v); delete val.dataset.auto;
@@ -162,7 +181,7 @@
     let botoes;
     if (App.leitura) botoes = [{ txt: 'Fechar', cls: 'pri grande', principal: true }];
     else if (e === 'pendente') {
-      corpo += '<div class="form-linha" style="margin-top:12px"><label class="campo"><span>Data da solicitação</span><input type="date" name="solEm" value="' + App.hojeISO() + '"></label>' +
+      corpo += '<div class="form-linha" style="margin-top:12px"><label class="campo"><span>Data da solicitação</span><input type="date" name="solEm" value="' + App.esc(App.hojeISO()) + '"></label>' +
         '<label class="campo"><span>Print do reembolso (opcional)</span><input type="file" name="arqPrint" accept="image/*,application/pdf,.pdf"></label></div>';
       botoes = [editar, { txt: 'Fechar', cls: 'grande' }, { txt: '📨 Solicitei o reembolso', cls: 'pri grande', principal: true, acao: function (d, fm) {
         const arq = fm.querySelector('[name=arqPrint]').files[0];
@@ -173,7 +192,7 @@
     } else if (e === 'solicitado') {
       corpo += '<p class="conf-pergunta">O reembolso caiu na conta?</p>' +
         '<div class="seg" id="segRec"><button type="button" class="ativo" data-t="total">Caiu o total</button><button type="button" data-t="parcial">Caiu só uma parte</button><button type="button" data-t="nada">Não foi reembolsado</button></div><input type="hidden" name="tipoRec" value="total">' +
-        '<div class="form-linha" style="margin-top:10px"><label class="campo"><span>Data em que caiu</span><input type="date" name="recEm" value="' + App.hojeISO() + '"></label>' +
+        '<div class="form-linha" style="margin-top:10px"><label class="campo"><span>Data em que caiu</span><input type="date" name="recEm" value="' + App.esc(App.hojeISO()) + '"></label>' +
         '<div id="boxRec" hidden>' + App.campoValor('Valor que caiu', 'valorRec', r.valor) + '</div></div>';
       botoes = [editar, { txt: 'Desfazer solicitação', cls: 'perigo grande', acao: function () { App.mudar(function () { delete r.solicitadoEm; }); App.toast(r.nome + ' voltou para A solicitar'); } },
         { txt: '✓ Confirmar reembolso', cls: 'ok grande', principal: true, acao: function (d) {
@@ -211,9 +230,23 @@
         { txt: 'Excluir', cls: 'perigo peq', esq: true, acao: function () {
           const n = (r.notas || []).length + (r.comprov || []).length;
           App.confirmar('Excluir o reembolso "' + r.nome + '"' + (n ? ' e ' + n + ' anexo(s)' : '') + '?', function () {
-            if (App.notas) (r.notas || []).concat(r.comprov || []).forEach(function (m) { App.notas.rede.apagar(m.g).catch(function () { /* sem internet: fica órfão, cifrado */ }); });
-            App.mudar(function (S) { S.reembolsos = lista().filter(function (x) { return x !== r; }); });
-            App.toast('Reembolso excluído');
+            // só exclui depois que o GitHub confirmar a exclusão de todos os anexos (AIS-FC-08)
+            const anexos = (r.notas || []).concat(r.comprov || []);
+            (App.notas && anexos.length ? App.notas.apagarAnexos(anexos) : Promise.resolve([])).then(function (falhas) {
+              if (falhas.length) {
+                const ids = falhas.map(function (m) { return m.id; });
+                App.mudar(function () {
+                  (r.notas || []).concat(r.comprov || []).forEach(function (m) { if (ids.indexOf(m.id) >= 0) m.removerPendente = true; });
+                  // os que já foram apagados no GitHub saem da lista
+                  r.notas = (r.notas || []).filter(function (m) { return ids.indexOf(m.id) >= 0; });
+                  r.comprov = (r.comprov || []).filter(function (m) { return ids.indexOf(m.id) >= 0; });
+                });
+                App.toast('Não consegui apagar ' + falhas.length + ' anexo(s) no GitHub. O reembolso continua; tente de novo com internet.');
+                return;
+              }
+              App.mudar(function (S) { S.reembolsos = lista().filter(function (x) { return x !== r; }); });
+              App.toast('Reembolso excluído');
+            });
           }, 'Excluir');
           return false;
         } },

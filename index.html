@@ -9,11 +9,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Finanças">
   <meta name="robots" content="noindex, nofollow">
+  <!-- AIS-FC-06: só scripts do próprio site; rede só para o GitHub (sincronização/anexos) e o CallMeBot (teste do aviso) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'self' https://api.github.com https://gist.githubusercontent.com https://api.callmebot.com; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>Finanças Casa</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=24">
+  <link rel="stylesheet" href="styles.css?v=25">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -61,25 +64,25 @@
   <button class="fab" id="fab" data-act="fab" aria-label="Adicionar">+</button>
 
   <div class="modal-fundo" id="modalFundo" hidden>
-    <form class="modal" id="modal" autocomplete="off" novalidate></form>
+    <form class="modal" id="modal" autocomplete="off" novalidate role="dialog" aria-modal="true" aria-labelledby="modalTit" tabindex="-1"></form>
   </div>
-  <div class="toast" id="toast" hidden></div>
+  <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
   <input type="file" id="arquivo" hidden>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
-  <script src="dados.js?v=24" defer></script>
-  <script src="core.js?v=24" defer></script>
-  <script src="sync.js?v=24" defer></script>
-  <script src="app.js?v=24" defer></script>
-  <script src="cartoes.js?v=24" defer></script>
-  <script src="outros.js?v=24" defer></script>
-  <script src="dash.js?v=24" defer></script>
-  <script src="avisos.js?v=24" defer></script>
-  <script src="historico.js?v=24" defer></script>
-  <script src="ocr.js?v=24" defer></script>
-  <script src="extrato.js?v=24" defer></script>
-  <script src="notas.js?v=24" defer></script>
-  <script src="reembolsos.js?v=24" defer></script>
-  <script src="iniciar.js?v=24" defer></script>
+  <script src="vendor/chartjs/chart.umd.js" defer></script>
+  <script src="dados.js?v=25" defer></script>
+  <script src="core.js?v=25" defer></script>
+  <script src="sync.js?v=25" defer></script>
+  <script src="app.js?v=25" defer></script>
+  <script src="cartoes.js?v=25" defer></script>
+  <script src="outros.js?v=25" defer></script>
+  <script src="dash.js?v=25" defer></script>
+  <script src="avisos.js?v=25" defer></script>
+  <script src="historico.js?v=25" defer></script>
+  <script src="ocr.js?v=25" defer></script>
+  <script src="extrato.js?v=25" defer></script>
+  <script src="notas.js?v=25" defer></script>
+  <script src="reembolsos.js?v=25" defer></script>
+  <script src="iniciar.js?v=25" defer></script>
 </body>
 </html>

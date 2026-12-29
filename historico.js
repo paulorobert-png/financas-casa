@@ -43,12 +43,12 @@
       '<div class="card" style="margin-bottom:12px"><div class="filtros"><b class="mono" style="letter-spacing:.12em">HISTÓRICO</b>' +
       '<select data-chg="hAno" aria-label="Ano">' + lstAnos.map(function (a) { return '<option' + (a === App.ui.hAno ? ' selected' : '') + '>' + a + '</option>'; }).join('') + '</select>' +
       '<span class="pill-mes"><button data-act="hMes" data-m=""' + (App.ui.hMes ? '' : ' class="ativo"') + '>ANO</button>' +
-      FC.MESES_CURTO.map(function (n, i) { return '<button data-act="hMes" data-m="' + (i + 1) + '"' + (String(i + 1) === String(App.ui.hMes || '') ? ' class="ativo"' : '') + '>' + n.toUpperCase() + '</button>'; }).join('') + '</span>' +
+      FC.MESES_CURTO.map(function (n, i) { return '<button data-act="hMes" data-m="' + App.esc((i + 1)) + '"' + (String(i + 1) === String(App.ui.hMes || '') ? ' class="ativo"' : '') + '>' + n.toUpperCase() + '</button>'; }).join('') + '</span>' +
       '<input class="inp" data-chg="hBusca" placeholder="Buscar (ex.: Luz, Nubank)" value="' + App.esc(App.ui.hBusca || '') + '" style="max-width:240px;min-height:38px">' +
       '<button class="btn peq" data-act="hExportar" style="margin-left:auto">⬇ Exportar (Excel)</button></div>' +
       '<div class="chips" style="margin-top:10px">' + TIPOS.map(function (t) {
         const n = t[0] ? (cont[t[0]] || 0) : sel.length;
-        return '<button class="chip' + ((App.ui.hTipo || '') === t[0] ? ' ativo' : '') + '" data-act="hTipo" data-t="' + t[0] + '">' + t[1] + ' <span class="mono">' + n + '</span></button>';
+        return '<button class="chip' + ((App.ui.hTipo || '') === t[0] ? ' ativo' : '') + '" data-act="hTipo" data-t="' + App.esc(t[0]) + '">' + t[1] + ' <span class="mono">' + n + '</span></button>';
       }).join('') + '</div></div>' +
       '<div class="card"><h3>Registros <span class="cont">' + sel.length + '</span><span class="dir nota">' + log.length + ' no total, desde ' + (log.length ? new Date(log[0].t).toLocaleDateString('pt-BR') : '-') + '</span></h3>' +
       (html || '<div class="vazio">Nada registrado neste período</div>') +

@@ -12,7 +12,7 @@
         : (p.venc && p.venc < hoje ? '<span class="tag bad">vencida</span>' : (r.proxima && r.proxima.n === p.n ? '<span class="tag or">próxima</span>' : '<span class="tag">a pagar</span>'));
       return '<tr class="' + (r.proxima && r.proxima.n === p.n ? 'atual' : '') + '"><td class="mono"><b>' + p.n + '</b>/' + f.parcelas.length + '</td><td>' + (p.venc ? App.dataBR(p.venc) + '/' + p.venc.slice(0, 4) : '-') + '</td>' +
         '<td class="num">' + App.fmt(p.valor) + '</td><td>' + st + '</td>' +
-        '<td><button class="btn-pagar' + (p.pago ? ' feito' : '') + '" style="width:30px;height:30px;font-size:13px" data-act="pagarParc" data-fid="' + f.id + '" data-n="' + p.n + '" title="' + (p.pago ? 'Desmarcar' : 'Marcar como paga') + '">✓</button></td></tr>';
+        '<td><button class="btn-pagar' + (p.pago ? ' feito' : '') + '" style="width:30px;height:30px;font-size:13px" data-act="pagarParc" data-fid="' + App.esc(f.id) + '" data-n="' + App.esc(p.n) + '" title="' + (p.pago ? 'Desmarcar' : 'Marcar como paga') + '">✓</button></td></tr>';
     }).join('');
     const ant = r.antecipadas.length ? '<div class="lembrete" style="background:var(--blue2);border-color:#c9d8ff;color:#1e4fc2">⏩ ' + r.antecipadas.length + ' parcelas antecipadas (' + r.antecipadas.map(function (p) { return p.n + 'ª'; }).join(', ') + ') · ' + App.fmt(r.antecipadas.reduce(function (s, p) { return s + p.valor; }, 0)) + (r.antecipadas[0].pagoEm ? ' em ' + App.dataBR(r.antecipadas[0].pagoEm) + '/' + r.antecipadas[0].pagoEm.slice(0, 4) : '') + '</div>' : '';
     const ent = f.entrada ? '<div class="nota">Entrada: ' + App.fmt(f.entrada.valor) + (f.entrada.pago ? ' (paga)' : ' (a pagar)') + '</div>' : '';
@@ -65,15 +65,15 @@
       }
       totPago += r.valorPago; totRest += r.valorRestante || 0;
       if (!f.fim || f.fim >= App.cur) totParc += f.parcela || 0;
-      const aviso = !f.totalParcelas ? '<div class="vazio" style="border-color:#f6d28f;background:var(--warn2);color:var(--warn)">Informe o <b>total de parcelas</b> para calcular quanto falta. <button class="btn peq" data-act="editarFin" data-id="' + f.id + '">Informar</button></div>' : '';
+      const aviso = !f.totalParcelas ? '<div class="vazio" style="border-color:#f6d28f;background:var(--warn2);color:var(--warn)">Informe o <b>total de parcelas</b> para calcular quanto falta. <button class="btn peq" data-act="editarFin" data-id="' + App.esc(f.id) + '">Informar</button></div>' : '';
       const linhas = r.instancias.map(function (it, i) {
         const n = (f.pagasAntes || 0) + i + 1;
         return '<tr><td>' + FC.nomeMes(it.k) + '</td><td>' + n + (f.totalParcelas ? '/' + f.totalParcelas : '') + '</td><td class="num">' + App.fmt(it.ct.valor) + '</td>' +
           '<td>' + (it.ct.pago ? '<span class="tag ok">paga' + (it.ct.pagoEm ? ' ' + App.dataBR(it.ct.pagoEm) : '') + '</span>' : '<span class="tag">a pagar · ' + App.dataBR(it.ct.venc) + '</span>') + '</td>' +
-          '<td><button class="btn-pagar' + (it.ct.pago ? ' feito' : '') + '" style="width:28px;height:28px;font-size:13px" data-act="pagarFin" data-k="' + it.k + '" data-id="' + it.ct.id + '">✓</button></td></tr>';
+          '<td><button class="btn-pagar' + (it.ct.pago ? ' feito' : '') + '" style="width:28px;height:28px;font-size:13px" data-act="pagarFin" data-k="' + App.esc(it.k) + '" data-id="' + App.esc(it.ct.id) + '">✓</button></td></tr>';
       }).reverse().join('');
       return '<div class="card"><h3>' + (/carro|moto/i.test(f.nome) ? '🚗' : '🏦') + ' ' + App.esc(f.nome) + (f.fim && f.fim < App.cur ? ' <span class="tag">encerrado</span>' : '') +
-        '<span class="dir"><button class="btn peq" data-act="editarFin" data-id="' + f.id + '">Editar</button></span></h3>' + aviso +
+        '<span class="dir"><button class="btn peq" data-act="editarFin" data-id="' + App.esc(f.id) + '">Editar</button></span></h3>' + aviso +
         '<div class="kpis" style="grid-template-columns:repeat(3,1fr)">' +
         '<div class="kpi"><small>Parcela</small><b>' + App.fmt(f.parcela) + '</b></div>' +
         '<div class="kpi ent"><small>Pagas</small><b>' + r.pagas + (r.total ? ' / ' + r.total : '') + '</b></div>' +
@@ -162,18 +162,18 @@
     const somaTaxas = FC.r2((a.valorFixo || 0) - liq);
     if (!App.ui.aluguelConta || !FC.acharModeloConta(S, App.ui.aluguelConta)) App.ui.aluguelConta = contaAluguelPadrao(S);
     const opts = S.modelos.contas.filter(function (m) { return !m.fim || m.fim >= App.cur; }).map(function (m) {
-      return '<option value="' + m.id + '"' + (m.id === App.ui.aluguelConta ? ' selected' : '') + '>' + App.esc(m.nome) + ' (' + App.fmt(m.valor) + ')</option>';
+      return '<option value="' + App.esc(m.id) + '"' + (m.id === App.ui.aluguelConta ? ' selected' : '') + '>' + App.esc(m.nome) + ' (' + App.fmt(m.valor) + ')</option>';
     }).join('');
     const mes = App.mes();
     const inst = mes.contas.find(function (c) { return c.modeloId === App.ui.aluguelConta; });
     const taxas = a.taxas.map(function (t) {
-      return '<div class="taxa"><input class="inp" data-chg="taxaNome" data-id="' + t.id + '" value="' + App.esc(t.nome) + '">' +
-        '<input class="inp" data-chg="taxaValor" data-id="' + t.id + '" inputmode="decimal" value="' + App.num(t.valor) + '" style="text-align:right">' +
-        '<button class="btn circ perigo" data-act="taxaDel" data-id="' + t.id + '" title="Remover">×</button></div>';
+      return '<div class="taxa"><input class="inp" data-chg="taxaNome" data-id="' + App.esc(t.id) + '" value="' + App.esc(t.nome) + '">' +
+        '<input class="inp" data-chg="taxaValor" data-id="' + App.esc(t.id) + '" inputmode="decimal" value="' + App.esc(App.num(t.valor)) + '" style="text-align:right">' +
+        '<button class="btn circ perigo" data-act="taxaDel" data-id="' + App.esc(t.id) + '" title="Remover">×</button></div>';
     }).join('');
     return '<div class="grade g2">' +
       '<div class="card"><h3>Calculadora do aluguel</h3>' +
-      '<label class="campo"><span>VALOR FIXO DO ALUGUEL</span><input class="inp" data-chg="aluguelFixo" inputmode="decimal" value="' + App.num(a.valorFixo) + '" style="font-size:18px;font-weight:700"></label>' +
+      '<label class="campo"><span>VALOR FIXO DO ALUGUEL</span><input class="inp" data-chg="aluguelFixo" inputmode="decimal" value="' + App.esc(App.num(a.valorFixo)) + '" style="font-size:18px;font-weight:700"></label>' +
       '<div class="secao-tit">Taxas descontadas<span class="dir"><button class="btn peq" data-act="taxaAdd">+ Taxa</button></span></div>' +
       '<div class="grade" style="gap:6px">' + (taxas || '<div class="vazio">Sem taxas</div>') + '</div>' +
       '<table class="tab" style="margin-top:12px"><tbody>' +
@@ -228,15 +228,15 @@
     const ativo = function (m) { return !m.fim || m.fim >= k; };
     const contas = S.modelos.contas.filter(ativo).map(function (m) {
       return '<tr><td>' + App.esc(m.nome) + (m.pTotal ? ' <span class="tag or">' + m.pTotal + 'x desde ' + FC.nomeMesCurto(m.inicio) + '</span>' : '') + '</td><td class="num">' + App.fmt(m.valor) + '</td><td>dia ' + (m.dia || '') + '</td>' +
-        '<td><button class="btn peq perigo" data-act="pararModelo" data-tipo="conta" data-id="' + m.id + '">Parar</button></td></tr>';
+        '<td><button class="btn peq perigo" data-act="pararModelo" data-tipo="conta" data-id="' + App.esc(m.id) + '">Parar</button></td></tr>';
     }).join('');
     const ents = S.modelos.entradas.filter(ativo).map(function (m) {
-      return '<tr><td>' + App.esc(m.nome) + '</td><td class="num">' + App.fmt(m.valor) + '</td><td></td><td><button class="btn peq perigo" data-act="pararModelo" data-tipo="entrada" data-id="' + m.id + '">Parar</button></td></tr>';
+      return '<tr><td>' + App.esc(m.nome) + '</td><td class="num">' + App.fmt(m.valor) + '</td><td></td><td><button class="btn peq perigo" data-act="pararModelo" data-tipo="entrada" data-id="' + App.esc(m.id) + '">Parar</button></td></tr>';
     }).join('');
     const fixas = S.compras.filter(function (c) { return c.fixo && (!c.fim || c.fim >= k); }).map(function (c) {
       const cart = FC.acharCartao(S, c.cartaoId);
       return '<tr><td>📌 ' + App.esc(c.desc) + ' <span class="tag">' + App.esc(c.cat) + '</span></td><td class="num">' + App.fmt(c.valor) + '</td><td>' + App.esc(cart ? cart.nome : '') + '</td>' +
-        '<td><button class="btn peq perigo" data-act="pararFixa" data-id="' + c.id + '">Remover</button></td></tr>';
+        '<td><button class="btn peq perigo" data-act="pararFixa" data-id="' + App.esc(c.id) + '">Remover</button></td></tr>';
     }).join('');
     const cats = S.categorias.map(function (c) { return '<span class="chip">' + App.esc(c) + '<a href="#" class="x" data-act="catDel" data-cat="' + App.esc(c) + '" title="Remover">×</a></span>'; }).join('') +
       '<button class="chip add" data-act="novaCat">+ categoria</button>';
@@ -249,7 +249,7 @@
       (window.DADOS_CRIPT ? '<button class="btn" data-act="recarregarHistorico">🔁 Recarregar histórico da planilha</button>' : '') + '</div>' +
       '<p class="nota">' + nMeses + ' meses salvos neste aparelho.</p></div>' +
       '<div class="card"><h3>Categorias do cartão</h3><div class="chips">' + cats + '</div></div>' +
-      '<div class="card"><h3>Apagar</h3><button class="btn perigo" data-act="apagarTudo">Apagar todos os dados deste aparelho</button></div>' +
+      '<div class="card"><h3>Apagar deste aparelho</h3><p class="nota">Remove deste aparelho; não apaga o Gist.</p><button class="btn perigo" data-act="apagarTudo">Apagar dados deste aparelho</button></div>' +
       '</div><div class="col-esq">' +
       '<div class="card"><h3>Contas que repetem (a partir de ' + FC.nomeMes(k) + ')</h3><div class="tabela-wrap"><table class="tab"><thead><tr><th>Conta</th><th class="num">Valor</th><th>Venc.</th><th></th></tr></thead><tbody>' + (contas || '<tr><td colspan="4" class="mut">Nenhuma</td></tr>') + '</tbody></table></div></div>' +
       '<div class="card"><h3>Entradas que repetem</h3><div class="tabela-wrap"><table class="tab"><tbody>' + (ents || '<tr><td class="mut">Nenhuma</td></tr>') + '</tbody></table></div></div>' +
@@ -299,10 +299,23 @@
       } }]
     });
   };
+  // AIS-FC-04: remove TUDO deste aparelho (estado, sincronização, token, chave dos anexos, modo de visualização,
+  // telas salvas, timers, caches e cópias em memória). Não chama o GitHub: o Gist continua como está.
   App.acts.apagarTudo = function () {
-    App.confirmar('Apagar TODOS os dados deste aparelho? (o Gist no GitHub não é apagado)', function () {
-      localStorage.removeItem('financasCasa.v3');
-      App.S = null; App.render();
-    }, 'Apagar');
+    App.confirmar('Apagar os dados deste aparelho? Remove deste aparelho; não apaga o Gist. Para usar de novo aqui, será preciso digitar a senha.', function () {
+      App.apagarLocal();
+    }, 'Apagar deste aparelho');
+  };
+  App.apagarLocal = async function (semRecarregar) {
+    App.apagando = true; // App.salvar e App.salvarUI param de gravar
+    try { if (window.Sync && window.Sync.esquecer) window.Sync.esquecer(); } catch (e) { /* segue */ }
+    try { if (App.notas) App.notas.esquecerChave(); } catch (e) { /* segue */ }
+    App.notasSenha = null; App.S = null; App.ui = {}; App.leitura = false;
+    try { const ks = []; for (let i = 0; i < localStorage.length; i++) ks.push(localStorage.key(i)); ks.filter(function (k) { return /^financasCasa\./.test(k); }).forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* sem acesso */ }
+    try { sessionStorage.clear(); } catch (e) { /* sem acesso */ }
+    try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(function (k) { return caches.delete(k); })); } } catch (e) { /* sem cache */ }
+    try { if (window.indexedDB && indexedDB.databases) { const ds = await indexedDB.databases(); ds.forEach(function (d) { if (d.name) indexedDB.deleteDatabase(d.name); }); } } catch (e) { /* sem IndexedDB */ }
+    const app = document.getElementById('app'); if (app) app.innerHTML = '';
+    if (!semRecarregar) location.replace(location.pathname); // recarrega para não sobrar nada em memória
   };
 })();

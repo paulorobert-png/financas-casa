@@ -2,7 +2,6 @@
 *.csv
 *.xlsx
 financas-casa-backup-*.json
+# prints de teste: os testes gravam só em %TEMP%\financas-casa-testes\<execução>\ e apagam no fim;
+# esta linha só protege contra prints copiados para cá por engano
 testes/prints/
-testes/e2e.js
-testes/teste-avisos.js
-testes/explorar.js

@@ -1,30 +1,46 @@
-/* Service worker: deixa o app abrir sem internet (os dados já ficam no aparelho). */
-const CACHE = 'financas-casa-v24';
-const ARQUIVOS = ['./', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js', 'historico.js', 'ocr.js', 'extrato.js', 'notas.js', 'reembolsos.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js'];
+/* Service worker: deixa o app abrir sem internet.
+   Guarda SÓ arquivos do próprio app, de uma lista fechada (AIS-FC-07). GitHub, CallMeBot, WhatsApp e qualquer
+   endereço de fora não são interceptados nem guardados; URL com parâmetro diferente de ?v= também não. */
+const VERSAO = 'financas-casa-v25';
+const ESSENCIAIS = ['', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js',
+  'historico.js', 'ocr.js', 'extrato.js', 'notas.js', 'reembolsos.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  'vendor/chartjs/chart.umd.js'];
+// grandes: só entram no cache depois do primeiro uso (PDF e foto)
+const SOB_DEMANDA = ['vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs', 'vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js',
+  'vendor/tesseract-core/tesseract-core-simd-lstm.wasm.js', 'vendor/tesseract-core/tesseract-core-lstm.wasm.js', 'vendor/tessdata/por.traineddata.gz'];
+const PERMITIDOS = new Set(ESSENCIAIS.concat(SOB_DEMANDA));
+const BASE = new URL('./', self.location.href).pathname;
+
+// Caminho do arquivo do app (sem a query) ou null se a URL não pode ser guardada
+function chave(u) {
+  if (u.origin !== self.location.origin || !u.pathname.startsWith(BASE)) return null;
+  for (const k of u.searchParams.keys()) if (k !== 'v') return null;
+  const p = u.pathname.slice(BASE.length);
+  return PERMITIDOS.has(p) ? p : null;
+}
+const urlDe = function (p) { return new URL(BASE + p, self.location.origin).href; };
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all(ARQUIVOS.map(function (u) { return c.add(u).catch(function () {}); })); }));
+  e.waitUntil(caches.open(VERSAO).then(function (c) {
+    return Promise.all(ESSENCIAIS.map(function (p) { return fetch(urlDe(p), { cache: 'no-store' }).then(function (r) { if (r.ok) return c.put(urlDe(p), r); }).catch(function () {}); }));
+  }));
   self.skipWaiting();
 });
 self.addEventListener('activate', function (e) {
-  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); })); }));
-  self.clients.claim();
+  // apaga TODO cache que não seja o desta versão (inclui os antigos que guardaram URL de fora)
+  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== VERSAO; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   const req = e.request;
   if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  if (url.hostname === 'api.github.com' || url.hostname.endsWith('githubusercontent.com')) return; // sincronização sempre na rede
-  if (url.origin === location.origin) {
-    // rede primeiro (pega versão nova), cache se estiver offline
-    e.respondWith(fetch(req).then(function (r) {
-      const copia = r.clone(); caches.open(CACHE).then(function (c) { c.put(req, copia); });
-      return r;
-    }).catch(function () { return caches.match(req).then(function (r) { return r || caches.match('index.html'); }); }));
-  } else {
-    e.respondWith(caches.match(req).then(function (r) { return r || fetch(req).then(function (r2) { const cp = r2.clone(); caches.open(CACHE).then(function (c) { c.put(req, cp); }); return r2; }); }));
-  }
+  const p = chave(new URL(req.url));
+  if (p == null) return; // fora da lista: segue direto para a rede, sem cache
+  e.respondWith(fetch(req).then(function (r) {
+    if (r.ok && r.type === 'basic') { const copia = r.clone(); caches.open(VERSAO).then(function (c) { c.put(urlDe(p), copia); }); }
+    return r;
+  }).catch(function () {
+    return caches.open(VERSAO).then(function (c) { return c.match(urlDe(p)).then(function (r) { return r || (req.mode === 'navigate' ? c.match(urlDe('index.html')) : Response.error()); }); });
+  }));
 });
 
 // toque na notificação abre o app

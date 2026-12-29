@@ -46,9 +46,11 @@
   App.render();
   window.Sync.iniciar();
   setTimeout(function () { if (App.notificarPendencias) App.notificarPendencias(false); }, 1500);
+  // tenta de novo apagar Gists de anexos que ficaram pela metade (AIS-FC-08)
+  setTimeout(function () { if (App.notas && App.notas.orfaos.lista().length) App.notas.orfaos.limpar().catch(function () {}); }, 5000);
   // pede ao navegador para não apagar os dados sozinho
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  if ('serviceWorker' in navigator && window.isSecureContext) {
     navigator.serviceWorker.register('sw.js').catch(function () { /* sem modo offline */ });
   }
 })();

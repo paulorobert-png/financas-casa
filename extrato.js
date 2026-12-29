@@ -1,35 +1,30 @@
 /* Finanças Casa — confere a fatura do app com o PDF do banco.
-   O PDF é lido no próprio aparelho (pdf.js); só o programa de leitura é baixado. */
+   O PDF é lido no próprio aparelho com o PDF.js guardado no próprio site (vendor/pdfjs, versão em vendor/VERSOES.md).
+   Nada vem de CDN (AIS-FC-06) e a avaliação de código do PDF fica desligada (isEvalSupported: false, AIS-FC-01). */
 (function () {
   'use strict';
   const FC = window.FC, App = window.App;
-  const BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+  const BASE = new URL('vendor/pdfjs/', document.baseURI).href;
   const TITULO = 'Conferir com o PDF do banco';
+  const LIMITE_PDF = 20 * 1024 * 1024;
   let carregando = null, ult = null; // ult = { cartaoId, k, lido, nomeArq }
 
   function carregar() {
     if (carregando) return carregando;
-    carregando = new Promise(function (ok, erro) {
-      if (window.pdfjsLib) return ok();
-      const s = document.createElement('script');
-      s.src = BASE + 'pdf.min.js'; s.async = true;
-      s.onload = function () { ok(); };
-      s.onerror = function () { erro(new Error('sem internet para baixar o leitor de PDF')); };
-      document.head.appendChild(s);
-    }).then(function () {
-      // o worker vem do CDN e roda como blob do próprio site (worker de outro domínio é bloqueado)
-      return fetch(BASE + 'pdf.worker.min.js').then(function (r) { if (!r.ok) throw new Error('leitor de PDF indisponível'); return r.text(); });
-    }).then(function (t) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], { type: 'text/javascript' }));
-      return window.pdfjsLib;
-    }).catch(function (e) { carregando = null; throw e; });
+    carregando = import(BASE + 'pdf.min.mjs').then(function (lib) {
+      lib.GlobalWorkerOptions.workerSrc = BASE + 'pdf.worker.min.mjs';
+      return lib;
+    }).catch(function (e) { carregando = null; throw new Error('leitor de PDF indisponível (' + (e && e.message || e) + ')'); });
     return carregando;
   }
 
   // Linhas do PDF de cima para baixo: [{ cels: [{ x, t }] }]. Pedaços de texto colados viram uma célula só.
   function lerLinhas(arquivo) {
+    if (arquivo.size > LIMITE_PDF) return Promise.reject(new Error('PDF maior que 20 MB'));
     return Promise.all([carregar(), arquivo.arrayBuffer()]).then(function (r) {
-      return r[0].getDocument({ data: new Uint8Array(r[1]) }).promise;
+      // isEvalSupported: false fecha o CVE-2024-4367; sem scripts, sem XFA e sem buscar fontes/recursos de fora
+      return r[0].getDocument({ data: new Uint8Array(r[1]), isEvalSupported: false, enableXfa: false, disableFontFace: true, useSystemFonts: false,
+        isOffscreenCanvasSupported: false, stopAtErrors: false }).promise;
     }).then(function (pdf) {
       const pags = [];
       for (let i = 1; i <= pdf.numPages; i++) pags.push(pdf.getPage(i).then(function (p) { return p.getTextContent(); }));
@@ -72,9 +67,9 @@
   function seletores(cartaoId, k) {
     const ks = [FC.addMes(k, -1), k, FC.addMes(k, 1)];
     return '<div class="form-linha"><label class="campo"><span>Cartão</span><select name="cartaoId">' + cartoesOp(k).map(function (c) {
-      return '<option value="' + c.id + '"' + (c.id === cartaoId ? ' selected' : '') + '>' + App.esc(c.nome) + '</option>'; }).join('') + '</select></label>' +
+      return '<option value="' + App.esc(c.id) + '"' + (c.id === cartaoId ? ' selected' : '') + '>' + App.esc(c.nome) + '</option>'; }).join('') + '</select></label>' +
       '<label class="campo"><span>Gastos de</span><select name="mesK">' + ks.map(function (x) {
-        return '<option value="' + x + '"' + (x === k ? ' selected' : '') + '>' + FC.nomeMes(x) + '</option>'; }).join('') + '</select></label></div>';
+        return '<option value="' + App.esc(x) + '"' + (x === k ? ' selected' : '') + '>' + FC.nomeMes(x) + '</option>'; }).join('') + '</select></label></div>';
   }
   function ligarSeletores(f, aoMudar) {
     f.querySelector('[name=cartaoId]').onchange = function (ev) { aoMudar(ev.target.value, f.querySelector('[name=mesK]').value); };
@@ -145,7 +140,7 @@
         '<div class="lista">' + (r.faltam.map(function (b, i) { return linhaHTML(b, b.valor, edita ? '<button type="button" class="btn ok" data-lancar="' + i + '">+ Lançar</button>' : ''); }).join('') || '<div class="vazio">Nada faltando ✓</div>') + '</div>' +
         '<div class="secao-tit">Sobram no app (' + r.sobram.length + ')</div>' +
         '<div class="lista">' + (r.sobram.map(function (a) {
-          return linhaHTML(Object.assign({}, a, { desc: a.desc + (a.dup ? ' · duplicado?' : '') }), a.v, edita ? '<button type="button" class="btn perigo" data-apagar="' + a.id + '">Apagar</button>' : '');
+          return linhaHTML(Object.assign({}, a, { desc: a.desc + (a.dup ? ' · duplicado?' : '') }), a.v, edita ? '<button type="button" class="btn perigo" data-apagar="' + App.esc(a.id) + '">Apagar</button>' : '');
         }).join('') || '<div class="vazio">Nada sobrando ✓</div>') + '</div>' +
         '<details class="conf-batem"><summary>Iguais nos dois (' + r.batem.length + ')</summary><div class="lista">' +
         r.batem.map(function (b) { return linhaHTML(b, b.valor); }).join('') + '</div></details>';

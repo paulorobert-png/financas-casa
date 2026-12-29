@@ -740,3 +740,6 @@ a.btn { text-decoration: none; } a.btn:not(.pri) { color: inherit; }
 .reemb-passo b { font-size: 12px; } .reemb-passo small { font-size: 11px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .reemb-passo.feito { background: var(--ok2); border-color: #7fd3a3; } .reemb-passo.feito i { background: var(--ok); border-color: var(--ok); color: #fff; }
 .reemb-fases { margin: 2px 0 8px; }
+/* foco visível para teclado (AIS-FC-11) */
+[role="button"]:focus-visible, button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, .modal:focus-visible { outline: 3px solid var(--or); outline-offset: 2px; }
+.modal:focus:not(:focus-visible) { outline: none; }

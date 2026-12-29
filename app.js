@@ -57,7 +57,7 @@
   App.definirLeitura = function (sim) {
     App.leitura = !!sim;
     document.body.classList.toggle('leitura', App.leitura);
-    try { if (sim) localStorage.setItem(CHAVE_MODO, 'leitura'); else localStorage.removeItem(CHAVE_MODO); } catch (e) { /* sem espaço */ }
+    if (App.apagando) return; try { if (sim) localStorage.setItem(CHAVE_MODO, 'leitura'); else localStorage.removeItem(CHAVE_MODO); } catch (e) { /* sem espaço */ }
   };
   App.carregar = function () {
     try { if (localStorage.getItem(CHAVE_MODO) === 'leitura') App.definirLeitura(true); } catch (e) { /* ignore */ }
@@ -69,12 +69,13 @@
     if (App.ui.tab) App.tab = App.ui.tab;
   };
   App.salvarUI = function () {
+    if (App.apagando || !App.S) return; // sem estado (tela inicial / após apagar) não grava nada
     App.ui.cur = App.cur; App.ui.tab = App.tab;
     try { localStorage.setItem(CHAVE_UI, JSON.stringify(App.ui)); } catch (e) { /* sem espaço */ }
   };
   // Grava o estado; tocar=true marca alteração do usuário (dispara sincronização)
   App.salvar = function (tocar) {
-    if (!App.S) return;
+    if (!App.S || App.apagando) return;
     if (tocar !== false) App.S.atualizadoEm = Date.now();
     try { localStorage.setItem(CHAVE, JSON.stringify(App.S)); }
     catch (e) { App.toast('Não consegui salvar no aparelho: ' + e.message); }
@@ -109,7 +110,7 @@
     if (antes) {
       try {
         const t = Date.now();
-        FC.diffEstado(antes, App.S).forEach(function (d) { App.S.log.push({ t: t, tipo: d.tipo, txt: d.txt, k: d.k }); });
+        FC.diffEstado(antes, App.S).forEach(function (d) { const e = { t: t, tipo: d.tipo, txt: d.txt, k: d.k }; if (d.r) e.r = 1; App.S.log.push(e); });
       } catch (e) { /* o registro nunca impede a alteração */ }
     }
     App.salvar(); App.render();
@@ -129,14 +130,15 @@
   // opts: { titulo, corpo (html), botoes: [{txt, cls, acao(dados, form) -> false mantém aberto, esq:true}] , aoAbrir(form) }
   App.modal = function (opts) {
     const fundo = App.$('#modalFundo'), form = App.$('#modal');
+    if (fundo.hidden) origemModal = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     const bt = opts.botoes || [{ txt: 'Fechar' }];
     const esq = bt.filter(function (b) { return b.esq; }), dir = bt.filter(function (b) { return !b.esq; });
-    function htmlBtn(b) { return '<button type="' + (b.principal ? 'submit' : 'button') + '" class="btn ' + (b.cls || '') + '" data-mi="' + bt.indexOf(b) + '">' + App.esc(b.txt) + '</button>'; }
+    function htmlBtn(b) { return '<button type="' + (b.principal ? 'submit' : 'button') + '" class="btn ' + (b.cls || '') + '" data-mi="' + App.esc(bt.indexOf(b)) + '">' + App.esc(b.txt) + '</button>'; }
     guardarRolModal();
     form.dataset.titulo = opts.titulo || '';
     form.classList.toggle('largo', !!opts.largo);
     form.classList.toggle('folha-conta', !!opts.folha);
-    form.innerHTML = '<h2>' + App.esc(opts.titulo || '') + '</h2>' + (opts.corpo || '') +
+    form.innerHTML = '<h2 id="modalTit">' + App.esc(opts.titulo || '') + '</h2>' + (opts.corpo || '') +
       '<div class="rodape"><div class="esq">' + esq.map(htmlBtn).join('') + '</div>' + dir.map(htmlBtn).join('') + '</div>';
     fundo.hidden = false;
     document.body.classList.add('com-modal');
@@ -166,7 +168,41 @@
     if (rol && App.voltarRolagem) { App.voltarRolagem(form, rol.lst); form.scrollTop = rol.y; }
     const foco = form.querySelector('[autofocus]');
     if (foco && window.matchMedia('(min-width: 721px)').matches) setTimeout(function () { foco.focus(); if (foco.select) foco.select(); }, 30);
+    else form.focus({ preventScroll: true }); // leitor de tela entra na janela (sem abrir teclado no celular)
   };
+  // ---------- acessibilidade (AIS-FC-11) ----------
+  // Quem abriu a janela recebe o foco de volta quando ela fecha.
+  let origemModal = null;
+  const FOCAVEIS = 'button:not([disabled]), [href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  // Elementos clicáveis que não são botão de verdade ganham papel de botão, foco e teclado (Enter/Espaço).
+  const CLICAVEIS = '[data-act]:not(button):not(a):not(input):not(select):not(textarea):not(label), tr[data-fat], #zoomLado tbody tr, .cat-lista .item[data-ir]';
+  App.acessivel = function (raiz) {
+    (raiz || document).querySelectorAll(CLICAVEIS).forEach(function (el) {
+      if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+      if (!el.hasAttribute('tabindex')) el.tabIndex = 0;
+    });
+  };
+  let pendAcess = false;
+  new MutationObserver(function () {
+    if (pendAcess) return; pendAcess = true;
+    Promise.resolve().then(function () { pendAcess = false; App.acessivel(document.body); });
+  }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('keydown', function (ev) {
+    const el = ev.target;
+    if ((ev.key === 'Enter' || ev.key === ' ') && el && el.getAttribute && el.getAttribute('role') === 'button' && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) {
+      ev.preventDefault(); el.click(); return;
+    }
+    // foco preso dentro da janela aberta
+    if (ev.key === 'Tab' && !App.$('#modalFundo').hidden) {
+      const form = App.$('#modal');
+      const fs = Array.prototype.filter.call(form.querySelectorAll(FOCAVEIS), function (x) { return x.offsetParent !== null || x === document.activeElement; });
+      if (!fs.length) { ev.preventDefault(); form.focus(); return; }
+      const pri = fs[0], ult = fs[fs.length - 1];
+      if (!form.contains(document.activeElement)) { ev.preventDefault(); pri.focus(); }
+      else if (ev.shiftKey && (document.activeElement === pri || document.activeElement === form)) { ev.preventDefault(); ult.focus(); }
+      else if (!ev.shiftKey && document.activeElement === ult) { ev.preventDefault(); pri.focus(); }
+    }
+  }, true);
   const rolModal = {};
   function guardarRolModal() {
     const form = App.$('#modal');
@@ -176,12 +212,19 @@
     guardarRolModal();
     App.$('#modalFundo').hidden = true; App.$('#modal').innerHTML = ''; App.$('#modal').dataset.titulo = '';
     document.body.classList.remove('com-modal');
+    // devolve o foco para quem abriu (ou para o equivalente dele, se a tela foi redesenhada)
+    const o = origemModal; origemModal = null;
+    if (o) {
+      let alvo = o.isConnected ? o : null;
+      if (!alvo && o.dataset && o.dataset.act) alvo = document.querySelector('[data-act="' + CSS.escape(o.dataset.act) + '"]' + (o.dataset.id ? '[data-id="' + CSS.escape(o.dataset.id) + '"]' : ''));
+      if (alvo && alvo.focus) setTimeout(function () { try { alvo.focus({ preventScroll: true }); } catch (e) { /* sem foco */ } }, 0);
+    }
   };
   App.confirmar = function (msg, fn, txt) {
     App.modal({ titulo: 'Confirmar', corpo: '<p>' + App.esc(msg) + '</p>', botoes: [{ txt: 'Cancelar' }, { txt: txt || 'Confirmar', cls: 'pri', principal: true, acao: function () { fn(); } }] });
   };
   App.campo = function (rot, nome, valor, extra) {
-    return '<label class="campo"><span>' + App.esc(rot) + '</span><input name="' + nome + '" value="' + App.esc(valor == null ? '' : valor) + '" ' + (extra || '') + '></label>';
+    return '<label class="campo"><span>' + App.esc(rot) + '</span><input name="' + App.esc(nome) + '" value="' + App.esc(valor == null ? '' : valor) + '" ' + (extra || '') + '></label>';
   };
   App.campoValor = function (rot, nome, valor, extra) {
     return App.campo(rot, nome, valor == null || valor === '' ? '' : App.num(valor), 'inputmode="decimal" placeholder="0,00" ' + (extra || ''));
@@ -211,8 +254,8 @@
   App.campoCalc = function (rot, nome, valor, extra, formula) {
     const atual = valor == null || valor === '' ? '' : valor;
     return '<div class="campo calc"><span>' + App.esc(rot) + '</span>' +
-      '<input name="' + nome + '" class="inp" data-calc data-atual="' + atual + '" value="' + (formula ? App.esc(formula) : atual === '' ? '' : App.num(atual)) + '" inputmode="decimal" autocomplete="off" placeholder="0,00" ' + (extra || '') + '>' +
-      '<div class="calc-ops">' + [['+', '+'], ['−', '-'], ['×', '*'], ['÷', '/']].map(function (o) { return '<button type="button" class="btn calc-op" data-op="' + o[1] + '">' + o[0] + '</button>'; }).join('') +
+      '<input name="' + App.esc(nome) + '" class="inp" data-calc data-atual="' + App.esc(atual) + '" value="' + (formula ? App.esc(formula) : atual === '' ? '' : App.num(atual)) + '" inputmode="decimal" autocomplete="off" placeholder="0,00" ' + (extra || '') + '>' +
+      '<div class="calc-ops">' + [['+', '+'], ['−', '-'], ['×', '*'], ['÷', '/']].map(function (o) { return '<button type="button" class="btn calc-op" data-op="' + App.esc(o[1]) + '">' + o[0] + '</button>'; }).join('') +
       '<span class="calc-res" aria-live="polite"></span></div>' + '</div>';
   };
   App.ligarCalc = function (raiz) {
@@ -356,7 +399,7 @@
     };
   };
   App.acts.usarAntigo = function () {
-    try { App.substituirEstado(JSON.parse(localStorage.getItem(CHAVE_ANT)), true, 'Dados da versão anterior recuperados'); } catch (e) { App.toast('Não consegui ler os dados antigos'); }
+    try { App.substituirEstado(FC.sanearEstado(JSON.parse(localStorage.getItem(CHAVE_ANT))).S, true, 'Dados da versão anterior recuperados'); } catch (e) { App.toast('Não consegui ler os dados antigos'); }
   };
 
   // ---------- aba Mês ----------
@@ -390,16 +433,16 @@
     else if (ct.modeloId) { const mod = FC.acharModeloConta(S, ct.modeloId); tags += mod && mod.pTotal ? '<span class="tag or">parcelada</span>' : '<span class="tag">fixa</span>'; }
     if (st) tags += '<span class="tag prazo">' + App.textoPrazo(App.diasAte(ct.venc)) + '</span>';
     if (App.notas) tags += App.notas.tagHTML('conta', ct.id, k, ct.notas);
-    return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="abrirConta" data-id="' + ct.id + '">' + App.dataBadge(ct.venc) +
+    return '<div class="item clic ' + st + (ct.pago ? ' pago' : '') + '" data-act="abrirConta" data-id="' + App.esc(ct.id) + '">' + App.dataBadge(ct.venc) +
       '<div style="min-width:0"><div class="nome">' + App.esc(FC.rotuloConta(S, k, ct)) + '</div><div class="sub">' + tags + '</div></div>' +
       '<div class="valor">' + App.fmt(v) + (ct.pago ? App.quandoHTML(App.textoPago(ct)) : '') + '</div>' +
-      '<button type="button" class="btn-pagar' + (ct.pago ? ' feito' : '') + '" data-act="pagar" data-id="' + ct.id + '" title="' + (ct.pago ? 'Desfazer pagamento' : 'Marcar como paga') + '">✓</button></div>';
+      '<button type="button" class="btn-pagar' + (ct.pago ? ' feito' : '') + '" data-act="pagar" data-id="' + App.esc(ct.id) + '" title="' + (ct.pago ? 'Desfazer pagamento' : 'Marcar como paga') + '">✓</button></div>';
   }
   App.anelHTML = function (feitos, total, rotulo) {
     const r = 52, c = 2 * Math.PI * r, p = total ? feitos / total : 0;
     return '<div class="anel"><i class="orbita"></i><svg viewBox="0 0 120 120"><defs><linearGradient id="gradAnel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EC7211"/><stop offset="1" stop-color="#FFC266"/></linearGradient></defs>' +
-      '<circle class="ticks" cx="60" cy="60" r="44"/><circle class="trilho" cx="60" cy="60" r="' + r + '"/>' +
-      '<circle class="prog" cx="60" cy="60" r="' + r + '" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + (c * (1 - p)).toFixed(1) + '"/></svg>' +
+      '<circle class="ticks" cx="60" cy="60" r="44"/><circle class="trilho" cx="60" cy="60" r="' + App.esc(r) + '"/>' +
+      '<circle class="prog" cx="60" cy="60" r="' + App.esc(r) + '" stroke-dasharray="' + App.esc(c.toFixed(1)) + '" stroke-dashoffset="' + App.esc((c * (1 - p)).toFixed(1)) + '"/></svg>' +
       '<div class="anel-centro"><b>' + feitos + '<span class="mut" style="font-size:.55em">/' + total + '</span></b><small>' + App.esc(rotulo) + '</small></div></div>';
   };
   // Paga/desfaz uma conta. Parcela de carro/empréstimo atualiza também o cronograma.
@@ -417,7 +460,7 @@
     return '<div class="kpis">' +
       '<div class="kpi ent"><small>Entradas</small><b class="pos">' + App.fmt(t.entradas) + '</b></div>' +
       '<div class="kpi sai"><small>Saídas</small><b class="neg">' + App.fmt(t.saidas) + '</b></div>' +
-      '<div class="kpi sob"><small>Sobra</small><b class="' + App.classeSinal(t.sobra) + '">' + App.fmt(t.sobra) + '</b></div>' +
+      '<div class="kpi sob"><small>Sobra</small><b class="' + App.esc(App.classeSinal(t.sobra)) + '">' + App.fmt(t.sobra) + '</b></div>' +
       '<div class="kpi pag"><small>Falta pagar</small><b>' + App.fmt(t.aPagar) + '</b><span class="det">pago ' + App.fmt(t.pago) + '</span></div></div>';
   };
   function proximoHTML(S, k, m, abertas, t) {
@@ -448,10 +491,10 @@
     const pagas = m.contas.filter(function (c) { return c.pago; }).sort(ord);
     const totAb = abertas.reduce(function (s, c) { return s + FC.valorConta(S, k, c); }, 0);
     const ents = m.entradas.slice().sort(function (a, b) { return (a.recebido ? 1 : 0) - (b.recebido ? 1 : 0); }).map(function (e) {
-      return '<div class="item sem-data clic' + (e.recebido ? ' recebido' : '') + '" data-act="abrirEntrada" data-id="' + e.id + '"><div style="min-width:0"><div class="nome">' + App.esc(FC.nomeEntrada(S, e)) + '</div>' +
+      return '<div class="item sem-data clic' + (e.recebido ? ' recebido' : '') + '" data-act="abrirEntrada" data-id="' + App.esc(e.id) + '"><div style="min-width:0"><div class="nome">' + App.esc(FC.nomeEntrada(S, e)) + '</div>' +
         '<div class="sub">' + (e.modeloId ? '<span class="tag">todo mês</span>' : '<span class="tag or">só este mês</span>') + (e.recebido ? '<span class="tag ok">recebido' + (e.recebidoEm ? ' ' + App.dataBR(e.recebidoEm) : '') + '</span>' : '') + (e.formula ? '<span class="formula mono">' + App.esc(e.formula) + '</span>' : '') + '</div></div>' +
         '<div class="valor pos">' + App.fmt(e.valor) + '</div>' +
-        '<button type="button" class="btn-pagar' + (e.recebido ? ' feito' : '') + '" data-act="receber" data-id="' + e.id + '" title="' + (e.recebido ? 'Desfazer recebimento' : 'Marcar como recebido') + '">✓</button></div>';
+        '<button type="button" class="btn-pagar' + (e.recebido ? ' feito' : '') + '" data-act="receber" data-id="' + App.esc(e.id) + '" title="' + (e.recebido ? 'Desfazer recebimento' : 'Marcar como recebido') + '">✓</button></div>';
     }).join('') || '<div class="vazio">Nenhuma entrada neste mês</div>';
 
     const aviso = m.parcial ? '<div class="lembrete" style="margin-bottom:12px">📌 Neste mês a planilha só tem os cartões de crédito (as outras contas e as entradas não foram anotadas).</div>' : '';
@@ -774,9 +817,17 @@
   };
   App.acts.importarJSON = function () {
     App.escolherArquivo('.json,application/json', function (txt) {
-      let S;
-      try { S = JSON.parse(txt); if (!S || !S.meses) throw new Error(); } catch (e) { App.toast('Arquivo de backup inválido'); return; }
-      App.confirmar('Restaurar o backup substitui os dados atuais. Continuar?', function () { App.substituirEstado(S, true, 'Backup restaurado'); App.toast('Backup restaurado'); }, 'Restaurar');
+      let S, avisos = [];
+      if (txt.length > 50 * 1024 * 1024) { App.toast('Backup grande demais (máximo 50 MB)'); return; }
+      // AIS-FC-09: confere tipos, limites, datas, IDs, URLs e MIME types antes de usar qualquer coisa do arquivo
+      try {
+        const o = JSON.parse(txt);
+        if (!o || typeof o !== 'object' || Array.isArray(o) || !o.meses || typeof o.meses !== 'object') throw new Error();
+        const r = FC.sanearEstado(o); S = r.S; avisos = r.avisos;
+      } catch (e) { App.toast('Arquivo de backup inválido'); return; }
+      App.confirmar('Restaurar o backup substitui os dados atuais (' + Object.keys(S.meses).length + ' meses' + (avisos.length ? ', ' + avisos.length + ' ajuste(s) de segurança no arquivo' : '') + '). Continuar?', function () {
+        App.substituirEstado(S, true, 'Backup restaurado' + (avisos.length ? ' (' + avisos.length + ' ajuste(s) de segurança)' : '')); App.toast('Backup restaurado');
+      }, 'Restaurar');
     });
   };
   App.acts.exportarJSON = function () {
@@ -791,7 +842,7 @@
 
   // ---------- eventos globais ----------
   // ações permitidas no modo visualização (o resto é bloqueado)
-  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'notasItem', 'notaBaixar', 'abrirReemb', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
+  const LIVRES_LEITURA = ['tab', 'mesAnt', 'mesProx', 'mais', 'abrirConta', 'abrirEntrada', 'selCartao', 'histFaturas', 'conferirPdf', 'notasItem', 'notaBaixar', 'abrirReemb', 'reembFase', 'reembDesbloquear', 'syncRecBaixar', 'irMes', 'avisos', 'zoom', 'dashPill', 'hMes', 'hTipo', 'hMais', 'hExportar', 'sairLeitura', 'atualizarLeitura', 'notifAtivar'];
   document.addEventListener('click', function (ev) {
     const el = ev.target.closest('[data-act]');
     if (!el || el.closest('#modal')) return;

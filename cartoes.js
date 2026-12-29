@@ -31,7 +31,7 @@
     const abas = lista.map(function (c) {
       const cc = contaCartao(m, c.id);
       const v = cc ? FC.valorConta(S, k, cc) : FC.totalLancamentos(S, c.id, k);
-      return '<button class="cartao-tab' + (c.id === cart.id ? ' ativo' : '') + '" data-act="selCartao" data-id="' + c.id + '"><b>' + App.esc(c.nome) + '</b><small>' + App.fmt(v) + (cc && cc.pago ? ' · pago ✓' : '') + '</small></button>';
+      return '<button class="cartao-tab' + (c.id === cart.id ? ' ativo' : '') + '" data-act="selCartao" data-id="' + App.esc(c.id) + '"><b>' + App.esc(c.nome) + '</b><small>' + App.fmt(v) + (cc && cc.pago ? ' · pago ✓' : '') + '</small></button>';
     }).join('') + '<button class="cartao-tab" data-act="novoCartao" style="min-width:auto"><b>+</b><small>Cartão</small></button>';
 
     // agrupamento dos lançamentos
@@ -43,7 +43,7 @@
       const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
       const resto = !c.fixo && c.pTotal > 1 && l.n < c.pTotal ? '<span>falta ' + App.fmt(FC.restoCompra(c, l.n)) + '</span>' : '';
       const nt = App.notas ? App.notas.tagHTML('compra', c.id, null, c.notas) : '';
-      return '<div class="item clic' + (c.cor ? ' cor-' + c.cor : '') + '" data-act="editarCompra" data-id="' + c.id + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
+      return '<div class="item clic' + (c.cor ? ' cor-' + App.esc(c.cor) : '') + '" data-act="editarCompra" data-id="' + App.esc(c.id) + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' +
         (badge || resto || nt ? '<div class="sub">' + badge + nt + resto + '</div>' : '') + '</div><div class="valor">' + App.fmt(l.v) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
     }
     function grupo(tit, arr) {
@@ -67,32 +67,32 @@
 
     const fatura = ct
       ? '<div class="cartao-visual"><div class="topo-cc"><span class="chipcc"></span><span class="nome-cc">' + App.esc(cart.nome) + ' · gastos ' + App.esc(FC.nomeMesCurto(k)) + '</span>' +
-        '<button class="btn peq" data-act="editarCartao" data-id="' + cart.id + '">Editar</button></div>' +
+        '<button class="btn peq" data-act="editarCartao" data-id="' + App.esc(cart.id) + '">Editar</button></div>' +
         '<div class="fatura-total">' + App.fmt(total) + '</div>' +
         '<div class="rod-cc">' + (ct.pago ? '<span class="tag ok">paga ' + App.dataBR(ct.pagoEm) + '</span>' : '<span class="tag">vence ' + App.dataBR(ct.venc) + '</span>') +
         '<span class="tag">lançamentos ' + App.fmt(totLanc) + '</span>' +
-        '<button class="btn ' + (ct.pago ? '' : 'ok') + ' peq" data-act="pagar" data-id="' + ct.id + '" style="margin-left:auto">' + (ct.pago ? 'Desfazer pagamento' : '✓ Fatura paga') + '</button></div></div>' +
-        '<div class="linha-btns" style="margin-top:10px">' + (ct.ajuste ? '' : '<button class="btn peq" data-act="editarAjuste" data-id="' + ct.id + '">+ Valor total sem detalhar</button>') +
+        '<button class="btn ' + (ct.pago ? '' : 'ok') + ' peq" data-act="pagar" data-id="' + App.esc(ct.id) + '" style="margin-left:auto">' + (ct.pago ? 'Desfazer pagamento' : '✓ Fatura paga') + '</button></div></div>' +
+        '<div class="linha-btns" style="margin-top:10px">' + (ct.ajuste ? '' : '<button class="btn peq" data-act="editarAjuste" data-id="' + App.esc(ct.id) + '">+ Valor total sem detalhar</button>') +
         '<button class="btn peq" data-act="conferirPdf">🧾 Conferir com o PDF do banco</button></div>'
-      : '<div class="vazio">A fatura deste cartão não está em ' + FC.nomeMes(k) + '. <button class="btn peq" data-act="incluirFatura" data-id="' + cart.id + '">Incluir neste mês</button></div>';
+      : '<div class="vazio">A fatura deste cartão não está em ' + FC.nomeMes(k) + '. <button class="btn peq" data-act="incluirFatura" data-id="' + App.esc(cart.id) + '">Incluir neste mês</button></div>';
 
     // atalhos: fatura em que estou gastando (mês de hoje) × fatura que vence agora
     const kg = App.mesGasto(), kp = App.mesPagando();
     const ctP = S.meses[kp] ? contaCartao(S.meses[kp], cart.id) : null;
     const ciclo = '<div class="seg ciclo-cartao">' +
-      '<button type="button" class="' + (k === kg ? 'ativo' : '') + '" data-act="irMes" data-k="' + kg + '">🛒 Gastando · ' + FC.nomeMesCurto(kg) + '</button>' +
-      (kp !== kg ? '<button type="button" class="' + (k === kp ? 'ativo' : '') + '" data-act="irMes" data-k="' + kp + '">💸 Pagando · ' + FC.nomeMesCurto(kp) +
+      '<button type="button" class="' + (k === kg ? 'ativo' : '') + '" data-act="irMes" data-k="' + App.esc(kg) + '">🛒 Gastando · ' + FC.nomeMesCurto(kg) + '</button>' +
+      (kp !== kg ? '<button type="button" class="' + (k === kp ? 'ativo' : '') + '" data-act="irMes" data-k="' + App.esc(kp) + '">💸 Pagando · ' + FC.nomeMesCurto(kp) +
         (ctP ? (ctP.pago ? ' · paga ✓' : ' · vence ' + App.dataBR(ctP.venc)) : '') + '</button>' : '') + '</div>';
 
     return ciclo + '<div class="cartao-tabs">' + abas + '</div>' +
       '<div class="mes-layout" style="margin-top:12px">' +
       '<div class="col-esq">' +
-      '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + cart.id + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
+      '<div class="card"><h3>Fatura<span class="dir"><button class="btn peq" data-act="histFaturas" data-id="' + App.esc(cart.id) + '">📜 Histórico de faturas</button></span></h3>' + fatura + '</div>' +
       '<div class="card"><h3>Novo lançamento · ' + FC.nomeMesCurto(k) + '<span class="dir"><button type="button" class="btn peq" data-act="gastoFoto">📷 Foto ou print</button></span></h3><form id="formCompra" class="grade" style="gap:8px" autocomplete="off">' +
       '<div class="form-linha l4"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
       '<label class="campo"><span>Valor (parcela)</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label>' +
       '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label>' +
-      '<label class="campo"><span>Data</span><input type="date" name="data" value="' + dataPadrao(k) + '"></label></div>' +
+      '<label class="campo"><span>Data</span><input type="date" name="data" value="' + App.esc(dataPadrao(k)) + '"></label></div>' +
       '<datalist id="listaDesc">' + descricoesUsadas(S).map(function (d) { return '<option value="' + App.esc(d) + '">'; }).join('') + '</datalist>' +
       '<div class="chips">' + chips + '</div>' +
       '<div class="linha-btns" style="align-items:center"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês (até eu remover)</label>' +
@@ -102,7 +102,7 @@
       proximaFatura(S, cart, k) + '</div>' +
       '<div class="col-esq"><div class="card"><h3>Lançamentos <span class="cont">' + (lanc.length + (ct && ct.ajuste ? 1 : 0)) + '</span><span class="dir"><b class="mono">' + App.fmt(total) + '</b></span></h3>' +
       (ct && ct.ajuste ? '<div class="secao-tit">Da planilha<span class="dir">' + App.fmt(ct.ajuste) + '</span></div><div class="lista blocos">' +
-        '<div class="item sem-data clic" data-act="editarAjuste" data-id="' + ct.id + '"><div style="min-width:0"><div class="nome">Fatura ' + App.esc(cart.nome) + ' ' + FC.nomeMesCurto(k) + '</div><div class="sub"><span class="tag">SEM DETALHE</span><span>diferença entre o total da planilha e os gastos anotados</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div></div>' : '') +
+        '<div class="item sem-data clic" data-act="editarAjuste" data-id="' + App.esc(ct.id) + '"><div style="min-width:0"><div class="nome">Fatura ' + App.esc(cart.nome) + ' ' + FC.nomeMesCurto(k) + '</div><div class="sub"><span class="tag">SEM DETALHE</span><span>diferença entre o total da planilha e os gastos anotados</span></div></div><div class="valor">' + App.fmt(ct.ajuste) + '</div><span></span></div></div>' : '') +
       (lanc.length ? grupo('📌 Fixas', fixas) + grupo('🔁 Parceladas', parc) + grupo('🛒 À vista', vista) : (ct && ct.ajuste ? '' : '<div class="vazio">Nenhum lançamento neste mês.</div>')) +
       '</div></div></div>';
   };
@@ -118,7 +118,7 @@
       if (!v && !nl && k > kAtual) return '';
       tot += v; n++; if (ct.pago) totPago += v;
       const st = ct.pago ? '<span class="tag ok">paga</span>' : (ct.venc && ct.venc < hoje ? '<span class="tag bad">vencida</span>' : '<span class="tag">aberta</span>');
-      return '<tr class="clic' + (k === kAtual ? ' atual' : '') + '" data-fat="' + k + '"><td><b>' + FC.nomeMesCurto(k) + '</b></td><td>' + App.dataBR(ct.venc) + '</td><td class="num">' + App.fmt(v) + '</td>' +
+      return '<tr class="clic' + (k === kAtual ? ' atual' : '') + '" data-fat="' + App.esc(k) + '"><td><b>' + FC.nomeMesCurto(k) + '</b></td><td>' + App.dataBR(ct.venc) + '</td><td class="num">' + App.fmt(v) + '</td>' +
         '<td class="num">' + (nl ? nl + ' lanç.' : (ct.ajuste ? 'planilha' : '-')) + '</td><td>' + st + '</td></tr>';
     }).join('');
     return '<p class="nota">' + n + ' faturas · total <b class="mono">' + App.fmt(tot) + '</b></p>' +
@@ -129,7 +129,7 @@
   function linhaGasto(l) {
     const c = l.c;
     const badge = c.fixo ? '<span class="tag blue">📌 fixa</span>' : (c.pTotal > 1 ? '<span class="tag or">' + l.n + '/' + c.pTotal + '</span>' : '');
-    return '<div class="item sem-data' + (c.cor ? ' cor-' + c.cor : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + ((badge || (c.notas || []).length) ? '<div class="sub">' + badge + (App.notas ? App.notas.tagHTML('compra', c.id, null, c.notas) : '') + '</div>' : '') + '</div><div class="valor">' + App.fmt(l.v) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
+    return '<div class="item sem-data' + (c.cor ? ' cor-' + App.esc(c.cor) : '') + '"><div style="min-width:0"><div class="nome">' + App.esc(c.desc) + '</div>' + ((badge || (c.notas || []).length) ? '<div class="sub">' + badge + (App.notas ? App.notas.tagHTML('compra', c.id, null, c.notas) : '') + '</div>' : '') + '</div><div class="valor">' + App.fmt(l.v) + App.quandoHTML(App.dataCurta(c.data)) + '</div><span></span></div>';
   }
   // Gastos anotados numa fatura (para a tela suspensa)
   function gastosFatura(S, cart, k) {
@@ -260,12 +260,12 @@
       titulo: 'Novo gasto · ' + FC.nomeMesCurto(k), folha: true,
       corpo: '<div class="foto-linha"><button type="button" class="btn foto-btn" id="lcFoto">📷 Foto ou print</button><input type="file" id="lcArq" accept="image/*" hidden>' +
         '<img id="lcPrev" class="foto-prev" alt="" hidden><div id="lcOcr" class="ocr-status" hidden></div></div><div class="chips" id="lcVals"></div>' +
-        '<div class="chips rolar" id="lcCartoes">' + lista.map(function (c) { return '<button type="button" class="chip' + (c.id === App.ui.cartao ? ' ativo' : '') + '" data-c="' + c.id + '">💳 ' + App.esc(c.nome) + '</button>'; }).join('') + '</div>' +
+        '<div class="chips rolar" id="lcCartoes">' + lista.map(function (c) { return '<button type="button" class="chip' + (c.id === App.ui.cartao ? ' ativo' : '') + '" data-c="' + App.esc(c.id) + '">💳 ' + App.esc(c.nome) + '</button>'; }).join('') + '</div>' +
         '<label class="campo"><span>Valor</span><input name="valor" class="valor-grande" inputmode="decimal" placeholder="0,00" autofocus></label>' +
         '<div class="chips" id="lcCats">' + S.categorias.map(function (c) { return '<button type="button" class="chip' + (c === App.ui.cat ? ' ativo' : '') + '" data-cat="' + App.esc(c) + '">' + App.esc(c) + '</button>'; }).join('') + '</div>' +
         '<div class="form-linha l3"><label class="campo"><span>Descrição (opcional)</span><input name="desc" list="listaDesc" placeholder="Opcional"></label>' +
         '<label class="campo"><span>Parcela</span><input name="parc" placeholder="1/5"></label>' +
-        '<label class="campo"><span>Data</span><input type="date" name="data" value="' + dataPadrao(k) + '"></label></div>' +
+        '<label class="campo"><span>Data</span><input type="date" name="data" value="' + App.esc(dataPadrao(k)) + '"></label></div>' +
         '<div class="linha-btns"><label class="check"><input type="checkbox" name="fixa"> 📌 Fixa todo mês</label><label class="check"><input type="checkbox" name="dividir"> Valor é o total (dividir)</label></div>',
       aoAbrir: function (f) {
         f.querySelector('#lcCartoes').onclick = function (ev) {
@@ -374,14 +374,14 @@
     if (!c) return;
     const n = FC.compraEm(c, k);
     const catOpts = S.categorias.concat(S.categorias.indexOf(c.cat) < 0 && c.cat ? [c.cat] : []).map(function (x) { return '<option' + (x === c.cat ? ' selected' : '') + '>' + App.esc(x) + '</option>'; }).join('');
-    const cartOpts = S.cartoes.map(function (x) { return '<option value="' + x.id + '"' + (x.id === c.cartaoId ? ' selected' : '') + '>' + App.esc(x.nome) + '</option>'; }).join('');
+    const cartOpts = S.cartoes.map(function (x) { return '<option value="' + App.esc(x.id) + '"' + (x.id === c.cartaoId ? ' selected' : '') + '>' + App.esc(x.nome) + '</option>'; }).join('');
     let corpo = App.campo('Descrição', 'desc', c.desc) +
       '<div class="form-linha">' + App.campoValor(c.fixo ? 'Valor por mês' : 'Valor da parcela', 'valor', c.valor, 'autofocus') +
       '<label class="campo"><span>Categoria</span><select name="cat">' + catOpts + '</select></label></div>' +
       '<div class="form-linha"><label class="campo"><span>Cartão</span><select name="cartaoId">' + cartOpts + '</select></label>' +
       '<label class="campo"><span>Data da compra</span><input type="date" name="data" value="' + App.esc(c.data || '') + '"></label></div>' +
       '<div class="campo"><span>Cor</span><div class="cores">' + CORES.map(function (x) {
-        return '<label class="cor-op' + (x[0] ? ' cor-' + x[0] : ' sem-cor') + '" title="' + x[1] + '"><input type="radio" name="cor" value="' + x[0] + '"' + ((c.cor || '') === x[0] ? ' checked' : '') + '><i></i></label>';
+        return '<label class="cor-op' + (x[0] ? ' cor-' + x[0] : ' sem-cor') + '" title="' + App.esc(x[1]) + '"><input type="radio" name="cor" value="' + x[0] + '"' + ((c.cor || '') === x[0] ? ' checked' : '') + '><i></i></label>';
       }).join('') + '</div></div>';
     if (!c.fixo) corpo += App.campo('Parcela neste mês / total', 'parc', n + '/' + (c.pTotal || 1)) +
       '<p class="nota">Começou em ' + FC.nomeMes(c.inicio) + '. Total da compra: ' + App.fmt(FC.totalCompra(c)) + '.</p>';
