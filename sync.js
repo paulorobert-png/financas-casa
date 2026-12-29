@@ -50,6 +50,7 @@
       try { det = (await r.json()).message || ''; } catch (e) { /* sem corpo */ }
       const msgs = { 401: 'token inválido ou vencido', 403: 'token sem permissão de gist', 404: 'Gist não encontrado (confira o ID e o token)' };
       const er = new Error(msgs[r.status] || ('GitHub ' + r.status + ' ' + det));
+      er.status = r.status;
       if (!semToken && (r.status === 401 || r.status === 403)) er.token = true; // token trocado/revogado: religar com a senha
       throw er;
     }
@@ -254,7 +255,7 @@
     } catch (e) {
       if (e.semChave) Sync.setStatus('erro', e.message);
       else if (e.rede) { Sync.setStatus('pend', 'Alterações só neste aparelho (sem conexão)'); reagendar(); }
-      else if (e.token) tokenRuim();
+      else if (e.token) tokenRuim(e);
       else Sync.setStatus('erro', 'Erro ao enviar: ' + e.message);
     } finally {
       Sync.ocupado = false;
@@ -294,7 +295,7 @@
       depois = function () { return resolverConflito(rem, 'Este aparelho tem alterações que ainda não foram enviadas, e o GitHub recebeu alterações de outro aparelho.'); };
     } catch (e) {
       if (e.rede) Sync.setStatus(Sync.cfg.pendente ? 'pend' : 'erro', Sync.cfg.pendente ? 'Alterações só neste aparelho (sem conexão)' : 'Sem conexão com o GitHub');
-      else if (e.token) tokenRuim();
+      else if (e.token) tokenRuim(e);
       else Sync.setStatus('erro', 'Erro ao baixar: ' + e.message);
     } finally {
       Sync.ocupado = false;
@@ -328,10 +329,12 @@
   };
 
   // token recusado pelo GitHub (senha/token trocados): as alterações continuam na fila deste aparelho
-  function tokenRuim() {
+  function tokenRuim(e) {
     Sync.cancelarTimers();
     Sync.cfg.tokenRuim = true; Sync.salvarCfg();
-    Sync.setStatus('erro', 'O token mudou. Toque em "Atualizar com a senha" (nada deste aparelho foi perdido)');
+    Sync.setStatus('erro', e && e.status === 403
+      ? 'O GitHub não deixa este token gravar no Gist (403). No GitHub, dê ao token a permissão "Gists: Read and write" e toque em "Atualizar com a senha" (nada deste aparelho foi perdido)'
+      : 'O token mudou (GitHub ' + ((e && e.status) || 401) + '). Toque em "Atualizar com a senha" (nada deste aparelho foi perdido)');
     if (window.App && window.App.S && !window.App.apagando) window.App.render();
   }
   Sync.conectar = function (token, gistId) {
@@ -452,7 +455,9 @@
         // pega o dados.js mais novo antes (a senha/token podem ter sido trocados em outro aparelho)
         App.recarregarDados().then(function () { return App.conectarComSenha(d.senha); }).then(function (ok) {
           if (!ok) { App.toast('Sincronização não disponível'); return; }
-          App.fecharModal(); App.render(); App.toast('Sincronização ligada');
+          App.fecharModal(); App.render();
+          // o aviso diz o que de fato aconteceu com o envio, não só que a senha abriu
+          App.toast(Sync.status === 'ok' ? 'Senha certa: sincronizado' : 'Senha certa, mas: ' + Sync.msg);
         }).catch(function () { App.toast('Senha incorreta'); });
         return false;
       } }]

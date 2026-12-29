@@ -98,6 +98,8 @@ function githubSimulado() {
     if (auth && !tokenOk) return json(401, { message: 'Bad credentials' });
     if (m === 'GET' && p[1]) { const g = gists.get(p[1]); if (!g) return json(404, { message: 'Not Found' }); if (p[2] && !g.history.some(function (h) { return h.version === p[2]; })) return json(404, { message: 'Not Found' }); return json(200, gistJson(g, p[2])); }
     if (!tokenOk) return json(401, { message: 'Bad credentials' });
+    // token fine-grained sem "Gists: Read and write": lê, mas não grava
+    if ((G.semEscrita || []).some(function (t) { return auth === 'Bearer ' + t; })) return json(403, { message: 'Resource not accessible by personal access token' });
     const body = corpo ? JSON.parse(corpo) : {};
     if (G.antesDeEscrever && (m === 'PATCH' || m === 'POST')) { const f = G.antesDeEscrever; G.antesDeEscrever = null; await f(); }
     const files = {}; Object.keys(body.files || {}).forEach(function (k) { files[k] = body.files[k] == null ? null : body.files[k].content; });

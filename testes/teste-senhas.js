@@ -43,7 +43,8 @@ const { iniciar } = require('./lib/harness.js');
     ok(await A.ev('window.Senhas.ultimo === null') && JSON.stringify(remoto().notasCfg) === JSON.stringify(cfgAntes), 'nenhuma tentativa recusada mudou o estado ou o Gist');
 
     // ---------- troca pela tela ----------
-    G.tokens.push(NOVA.token); // token novo criado no GitHub
+    G.tokens.push(NOVA.token); // token novo criado no GitHub...
+    G.semEscrita = [NOVA.token]; // ...primeiro sem a permissão "Gists: Read and write"
     await A.ev("App.tab='ajustes'; App.render()");
     ok(await A.ev("!!document.querySelector('[data-act=trocarSenhas]')"), 'Ajustes tem "Trocar senhas"');
     await A.ev("document.querySelector('[data-act=trocarSenhas]').click()");
@@ -63,19 +64,28 @@ const { iniciar } = require('./lib/harness.js');
     ok(baixado.length === 1 && fs.readFileSync(path.join(pasta, baixado[0]), 'utf8') === js, 'o arquivo baixado é o dados.js novo (só na pasta temporária do teste)' +
       (baixado.length === 1 ? '' : ' [pasta ' + (fs.existsSync(pasta) ? fs.readdirSync(pasta).join(',') || 'vazia' : 'não existe') + ']'));
     await clicar(A, 'Já salvei');
-    ok(await A.esperar(ocioso, 15000), 'A envia a chave das notas reembrulhada');
+    // caso real de 29/12: o token novo lê o Gist mas não tem permissão de gravar
+    ok(await A.esperar("Sync.cfg.tokenRuim===true && Sync.cfg.pendente===true && /403/.test(Sync.msg) && /Gists: Read and write/.test(Sync.msg)", 20000), 'token sem permissão de gravar: 403 com a instrução, e a fila fica guardada');
+    ok(JSON.stringify(remoto().notasCfg) === JSON.stringify(cfgAntes), 'nada foi gravado com o token sem permissão');
+    // publica o dados.js novo, dá a permissão ao token e religa com a senha nova
+    H.srv.trocarDados(js);
+    G.semEscrita = [];
+    await A.ev("App.fecharModal(); App.tab='ajustes'; App.render(); document.querySelector('[data-act=syncSenha]').click()");
+    await A.esperar(modalTit('/Atualizar com a senha/'), 5000);
+    await A.ev('(function(){ const f=document.getElementById("modal"); f.elements.senha.value=' + JSON.stringify(NOVA.p) + '; f.querySelector("button[type=submit]").click(); })()');
+    ok(await A.esperar(ocioso, 20000), 'A envia a chave das notas reembrulhada');
     const cfgDepois = remoto().notasCfg;
     ok(cfgDepois.salt === cfgAntes.salt && cfgDepois.p.ct !== cfgAntes.p.ct && cfgDepois.l.ct !== cfgAntes.l.ct && cfgDepois.em > 0, 'Gist: mesma chave das notas, embrulhada com as senhas novas');
-    ok(await A.ev("Sync.cfg.token === " + JSON.stringify(NOVA.token)), 'A passa a usar o token novo');
+    ok(await A.ev("Sync.cfg.token === " + JSON.stringify(NOVA.token) + " && !Sync.cfg.tokenRuim"), 'A passa a usar o token novo');
 
-    // ---------- publicar o dados.js novo e revogar o token antigo ----------
-    H.srv.trocarDados(js);
+    // ---------- revogar o token antigo ----------
     G.tokens = [NOVA.token];
     await A.ev('void Sync.baixar()');
     ok(await A.esperar(ocioso, 15000), 'A continua sincronizando com o token novo');
     // B ainda tem o token antigo e lança algo
     await B.ev("App.mudar(function(S){ S.compras.push({ id: FC.uid(), cartaoId:'cartaoamz01', desc:'B DEPOIS DA TROCA', cat:'OUTROS', valor: 7, inicio:'2027-01', pIni:1, pTotal:1 }); })");
     ok(await B.esperar("Sync.cfg.tokenRuim===true && Sync.cfg.pendente===true", 20000), 'B: token antigo recusado; a alteração fica na fila');
+    ok(/GitHub 401/.test(await B.ev('Sync.msg')), 'a mensagem diz o código do GitHub (401 = token revogado)');
     await B.ev("App.fecharModal(); App.tab='mes'; App.render()");
     ok(await B.ev("[...document.querySelectorAll('.faixa-alerta')].some(f=>/senha do app mudou/.test(f.textContent))"), 'B mostra "A senha do app mudou: toque para atualizar"');
     await B.ev("[...document.querySelectorAll('.faixa-alerta')].find(f=>/senha do app mudou/.test(f.textContent)).click()");
