@@ -249,7 +249,6 @@
       (window.DADOS_CRIPT ? '<button class="btn" data-act="recarregarHistorico">🔁 Recarregar histórico da planilha</button>' : '') + '</div>' +
       '<p class="nota">' + nMeses + ' meses salvos neste aparelho.</p></div>' +
       '<div class="card"><h3>Categorias do cartão</h3><div class="chips">' + cats + '</div></div>' +
-      '<div class="card"><h3>Apagar deste aparelho</h3><p class="nota">Remove deste aparelho; não apaga o Gist.</p><button class="btn perigo" data-act="apagarTudo">Apagar dados deste aparelho</button></div>' +
       '</div><div class="col-esq">' +
       '<div class="card"><h3>Contas que repetem (a partir de ' + FC.nomeMes(k) + ')</h3><div class="tabela-wrap"><table class="tab"><thead><tr><th>Conta</th><th class="num">Valor</th><th>Venc.</th><th></th></tr></thead><tbody>' + (contas || '<tr><td colspan="4" class="mut">Nenhuma</td></tr>') + '</tbody></table></div></div>' +
       '<div class="card"><h3>Entradas que repetem</h3><div class="tabela-wrap"><table class="tab"><tbody>' + (ents || '<tr><td class="mut">Nenhuma</td></tr>') + '</tbody></table></div></div>' +
@@ -298,24 +297,5 @@
         return false;
       } }]
     });
-  };
-  // AIS-FC-04: remove TUDO deste aparelho (estado, sincronização, token, chave dos anexos, modo de visualização,
-  // telas salvas, timers, caches e cópias em memória). Não chama o GitHub: o Gist continua como está.
-  App.acts.apagarTudo = function () {
-    App.confirmar('Apagar os dados deste aparelho? Remove deste aparelho; não apaga o Gist. Para usar de novo aqui, será preciso digitar a senha.', function () {
-      App.apagarLocal();
-    }, 'Apagar deste aparelho');
-  };
-  App.apagarLocal = async function (semRecarregar) {
-    App.apagando = true; // App.salvar e App.salvarUI param de gravar
-    try { if (window.Sync && window.Sync.esquecer) window.Sync.esquecer(); } catch (e) { /* segue */ }
-    try { if (App.notas) App.notas.esquecerChave(); } catch (e) { /* segue */ }
-    App.notasSenha = null; App.S = null; App.ui = {}; App.leitura = false;
-    try { const ks = []; for (let i = 0; i < localStorage.length; i++) ks.push(localStorage.key(i)); ks.filter(function (k) { return /^financasCasa\./.test(k); }).forEach(function (k) { localStorage.removeItem(k); }); } catch (e) { /* sem acesso */ }
-    try { sessionStorage.clear(); } catch (e) { /* sem acesso */ }
-    try { if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.map(function (k) { return caches.delete(k); })); } } catch (e) { /* sem cache */ }
-    try { if (window.indexedDB && indexedDB.databases) { const ds = await indexedDB.databases(); ds.forEach(function (d) { if (d.name) indexedDB.deleteDatabase(d.name); }); } } catch (e) { /* sem IndexedDB */ }
-    const app = document.getElementById('app'); if (app) app.innerHTML = '';
-    if (!semRecarregar) location.replace(location.pathname); // recarrega para não sobrar nada em memória
   };
 })();

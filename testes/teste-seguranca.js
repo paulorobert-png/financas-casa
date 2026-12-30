@@ -132,26 +132,31 @@ const MAL_ID = 'x" onmouseover="window.__xss=3" data-z="';
     await tecla('Escape'); await dormir(1100);
     ok(await ev("document.activeElement && document.activeElement.dataset.id==='es'"), 'ao fechar o cartão, o foco volta para ele');
 
-    // ---------- apagar dados deste aparelho (AIS-FC-04) ----------
-    await ev("App.tab='ajustes'; App.render()");
-    ok(/não apaga o Gist/.test(await ev("document.getElementById('app').textContent")), 'Ajustes diz "remove deste aparelho; não apaga o Gist"');
-    // deixa no aparelho tudo o que pode existir: chave das notas, cópia de conflito, anexos órfãos, modo, telas
-    await ev("(async function(){ App.S.notasCfg=undefined; localStorage.setItem('financasCasa.notasChave', JSON.stringify({salt:'c2FsdA==', k:'AAAA'})); localStorage.setItem('financasCasa.recuperacao','{}'); App.notas.orfaos.adicionar('gorfao01'); sessionStorage.setItem('x','1'); App.salvar(); })()");
-    const antes = JSON.parse(await ev("JSON.stringify(Object.keys(localStorage))"));
-    ok(antes.indexOf('financasCasa.sync') >= 0 && antes.indexOf('financasCasa.v3') >= 0, 'antes de apagar há estado e token no aparelho');
-    const ghAntes = H.github.log.length;
-    await ev("document.querySelector('[data-act=apagarTudo]').click()"); await dormir(200);
-    await ev("document.querySelector('#modal button[type=submit]').click()");
-    await dormir(1500);
-    await P.esperar("document.readyState==='complete' && !!window.App", 15000);
-    await dormir(2500);
-    const depois = JSON.parse(await ev("(async function(){ return JSON.stringify({ ls: Object.keys(localStorage), ss: sessionStorage.length, caches: (await caches.keys()).length, S: App.S, token: !!(Sync.cfg && Sync.cfg.token), cofre: !!document.getElementById('formCofre'), idb: indexedDB.databases ? (await indexedDB.databases()).length : 0 }); })()"));
-    ok(depois.ls.filter(function (k) { return /^financasCasa\./.test(k); }).length === 0, 'nenhuma chave financasCasa.* sobra no localStorage (' + depois.ls.join(',') + ')');
-    ok(depois.ss === 0 && depois.S === null && !depois.token, 'sessionStorage vazio, estado e token fora da memória');
-    ok(depois.cofre, 'depois de recarregar, só a tela da senha (precisa autenticar de novo)');
-    ok(depois.idb === 0, 'IndexedDB do site vazio');
-    await dormir(3000);
-    ok(H.github.log.length === ghAntes, 'apagar não fez nenhum pedido ao GitHub e o aparelho não volta a sincronizar sozinho (' + H.github.log.slice(ghAntes).join(', ') + ')');
-    ok(!!H.github.ler(FX.SYNC.gistId), 'o Gist continua existindo');
+    // ---------- V29-01: sem "Apagar dados deste aparelho" e sem limpeza de outros apps da origem ----------
+    await ev("App.fecharModal(); App.tab='ajustes'; App.render()"); await dormir(150);
+    ok(await ev("!document.querySelector('[data-act=apagarTudo]') && !/apagar (dados|deste aparelho|tudo)|não apaga o Gist/i.test(document.getElementById('app').textContent)"), 'Ajustes não tem botão nem texto de apagar dados');
+    ok(await ev("typeof App.acts.apagarTudo==='undefined' && typeof App.apagarLocal==='undefined' && typeof Sync.esquecer==='undefined' && !('apagando' in App)"), 'não existe ação apagarTudo nem função pública equivalente');
+    // um botão injetado com data-act="apagarTudo" não faz nada
+    const lsAntes = JSON.parse(await ev("JSON.stringify(Object.keys(localStorage).sort())"));
+    await ev("(function(){ const b=document.createElement('button'); b.dataset.act='apagarTudo'; b.id='btnInjetado'; document.getElementById('app').appendChild(b); b.click(); })()"); await dormir(800);
+    ok(await ev("!!App.S && document.getElementById('modalFundo').hidden && !document.getElementById('formCofre')") && JSON.stringify(JSON.parse(await ev("JSON.stringify(Object.keys(localStorage).sort())"))) === JSON.stringify(lsAntes), 'data-act="apagarTudo" injetado não abre nada, não apaga nada e não desloga');
+    await ev("document.getElementById('btnInjetado').remove()");
+    // dados sintéticos de OUTRO app da mesma origem + um cache antigo do próprio Finanças Casa
+    await ev("(async function(){ const c = await caches.open('outro-app-cache'); await c.put(new Request('/outro-app/dado.json'), new Response('{\"outro\":1}')); await caches.open('financas-casa-v1-antigo'); await new Promise(function(ok, erro){ const r = indexedDB.open('outro-app-db', 1); r.onupgradeneeded = function(){ r.result.createObjectStore('coisas'); }; r.onsuccess = function(){ const tx = r.result.transaction('coisas', 'readwrite'); tx.objectStore('coisas').put('valor-sintetico', 'k1'); tx.oncomplete = function(){ r.result.close(); ok(); }; tx.onerror = erro; }; r.onerror = erro; }); })()");
+    ok(await ev("caches.has('outro-app-cache').then(a=>caches.has('financas-casa-v1-antigo').then(b=>a&&b))"), 'preparado: outro-app-cache, financas-casa-v1-antigo e outro-app-db');
+    // atualização do service worker: script novo no mesmo escopo → install + activate (limpeza de caches)
+    const atual = await ev("(async function(){ const reg = await navigator.serviceWorker.register('sw.js?atualizacao=teste', { scope: './' }); const ini = Date.now(); while (Date.now() - ini < 15000) { if (reg.active && /atualizacao=teste/.test(reg.active.scriptURL) && reg.active.state === 'activated') return 'ativado'; await new Promise(r=>setTimeout(r,100)); } return 'sem ativar: ' + (reg.installing||reg.waiting||reg.active||{}).state; })()");
+    ok(atual === 'ativado', 'service worker atualizado e ativado (' + atual + ')');
+    await dormir(500);
+    const ks = JSON.parse(await ev("caches.keys().then(k=>JSON.stringify(k))"));
+    ok(ks.indexOf('outro-app-cache') >= 0 && await ev("caches.open('outro-app-cache').then(c=>c.match('/outro-app/dado.json')).then(r=>r?r.text():'').then(t=>t==='{\"outro\":1}')"), 'outro-app-cache sobrevive à ativação do service worker, com o conteúdo (' + ks.join(',') + ')');
+    const versaoSW = (require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8').match(/const VERSAO = '([^']+)'/) || [])[1];
+    ok(ks.indexOf('financas-casa-v1-antigo') < 0 && !!versaoSW && ks.indexOf(versaoSW) >= 0, 'cache antigo financas-casa-* é removido e o da versão atual (' + versaoSW + ') fica');
+    // recarregar e usar o app também não toca no IndexedDB de outro app
+    await P.cdp('Page.reload'); await P.esperar("!!(window.App && App.S)", 20000);
+    await ev("App.tab='ajustes'; App.render()"); await dormir(300);
+    const idb = await ev("(async function(){ const ds = indexedDB.databases ? (await indexedDB.databases()).map(d=>d.name) : []; if (ds.indexOf('outro-app-db') < 0) return 'sumiu (' + ds.join(',') + ')'; return new Promise(function(ok){ const r = indexedDB.open('outro-app-db'); r.onsuccess = function(){ const g = r.result.transaction('coisas').objectStore('coisas').get('k1'); g.onsuccess = function(){ r.result.close(); ok(g.result === 'valor-sintetico' ? 'intacto' : 'mudou'); }; }; r.onerror = function(){ ok('erro'); }; }); })()");
+    ok(idb === 'intacto', 'outro-app-db não é apagado pelo Finanças Casa (' + idb + ')');
+    ok(await ev("caches.has('outro-app-cache')"), 'outro-app-cache continua depois de recarregar');
   });
 })();

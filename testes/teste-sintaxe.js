@@ -33,6 +33,20 @@ ok(vpdf.length === 3 && (vpdf[0] > 4 || (vpdf[0] === 4 && (vpdf[1] > 2 || (vpdf[
 // service worker não guarda nada de fora — AIS-FC-07
 const sw = fs.readFileSync(path.join(RAIZ, 'sw.js'), 'utf8');
 ok(!/https?:\/\//.test(sw.replace(/\/\/[^\n]*/g, '')), 'sw.js sem endereço externo');
+// V29-01: o activate só apaga caches com o prefixo do próprio app
+const ativa = (sw.match(/addEventListener\('activate'[\s\S]*?\n\}\);/) || [''])[0];
+ok(/indexOf\(PREFIXO_CACHE\) === 0 && k !== VERSAO/.test(ativa) && /const PREFIXO_CACHE = 'financas-casa-'/.test(sw) && /const VERSAO = 'financas-casa-/.test(sw), 'sw.js: activate só apaga caches "financas-casa-*" antigos');
+ok(!/indexedDB/i.test(sw.replace(/\/\/[^\n]*/g, '')), 'sw.js não toca em IndexedDB');
+// V29-01: sem "Apagar dados deste aparelho" nem limpeza ampla de armazenamento no app
+const semComentario = function (t) { return t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1'); };
+const ruins = [];
+app.concat(['index.html']).forEach(function (f) {
+  if (f === 'sw.js') return;
+  const t = semComentario(fs.readFileSync(path.join(RAIZ, f), 'utf8'));
+  [/apagarTudo/, /apagarLocal/, /App\.apagando/, /Sync\.esquecer/, /sessionStorage\.clear/, /localStorage\.clear/, /caches\.delete/, /deleteDatabase/, /indexedDB\.databases/, /Apagar dados deste aparelho/i]
+    .forEach(function (re) { if (re.test(t)) ruins.push(f + ' ' + re.source); });
+});
+ok(!ruins.length, 'app sem "Apagar dados deste aparelho" nem limpeza ampla de localStorage/sessionStorage/Cache/IndexedDB' + (ruins.length ? ' (' + ruins.join('; ') + ')' : ''));
 // workflows com Actions fixadas por SHA e tempo limite — AIS-FC-12
 const wf = path.join(RAIZ, '.github', 'workflows');
 fs.readdirSync(wf).forEach(function (f) {

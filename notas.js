@@ -50,7 +50,7 @@
   async function usarBruta(bruta, salt, guardar) {
     chave = await crypto.subtle.importKey('raw', bruta, 'AES-GCM', false, ['encrypt', 'decrypt']);
     chaveSalt = salt;
-    if (guardar && !App.apagando) { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify({ salt: salt, k: paraB64(bruta) })); } catch (e) { /* sem espaço */ } }
+    if (guardar) { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify({ salt: salt, k: paraB64(bruta) })); } catch (e) { /* sem espaço */ } }
     return chave;
   }
   function cfg() { return App.S && App.S.notasCfg; }
@@ -266,7 +266,7 @@
   const CHAVE_ORFAOS = 'financasCasa.anexosOrfaos';
   const orfaos = {
     lista: function () { try { const l = JSON.parse(localStorage.getItem(CHAVE_ORFAOS) || '[]'); return Array.isArray(l) ? l.filter(function (x) { return typeof x === 'string'; }) : []; } catch (e) { return []; } },
-    gravar: function (l) { if (App.apagando) return; try { if (l.length) localStorage.setItem(CHAVE_ORFAOS, JSON.stringify(l)); else localStorage.removeItem(CHAVE_ORFAOS); } catch (e) { /* sem espaço */ } },
+    gravar: function (l) { try { if (l.length) localStorage.setItem(CHAVE_ORFAOS, JSON.stringify(l)); else localStorage.removeItem(CHAVE_ORFAOS); } catch (e) { /* sem espaço */ } },
     adicionar: function (id) { const l = orfaos.lista(); if (l.indexOf(id) < 0) l.push(id); orfaos.gravar(l); },
     limpar: async function () {
       if (!window.Sync || !window.Sync.cfg.token) return 0;

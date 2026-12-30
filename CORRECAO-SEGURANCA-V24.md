@@ -31,7 +31,7 @@ Os testes rodam contra um GitHub simulado dentro do navegador (interceptação p
 | AIS-FC-01 | PDF.js 4.10.38 (corrige CVE-2024-4367), `isEvalSupported:false`, `enableXfa:false`, limite de 20 MB | `extrato.js`, `vendor/pdfjs/` |
 | AIS-FC-02 | Revisão = versão do próprio GitHub (`history[0].version`), não o relógio. Fila durável (`cfg.pendente`), tela de conflito com as 2 versões, cópia de recuperação. Gravação simultânea detectada depois do PATCH (a API não tem gravação condicional) | `sync.js` |
 | AIS-FC-03 | Sem envio no `pagehide`. Ao esconder a aba: envio normal com checagem de revisão. Sem rede: fila + novas tentativas 5 s/15 s/60 s/300 s | `sync.js` |
-| AIS-FC-04 | "Apagar dados deste aparelho" limpa só `financasCasa.*`, sessionStorage, caches, IndexedDB e chaves da memória. Nenhum pedido ao GitHub. Texto: "remove deste aparelho; não apaga o Gist" | `outros.js`, `app.js` |
+| AIS-FC-04 | **Recurso removido em V29-01 (ver abaixo).** Antes: "Apagar dados deste aparelho" limpava só `financasCasa.*`, sessionStorage, caches, IndexedDB e chaves da memória. Nenhum pedido ao GitHub. Texto: "remove deste aparelho; não apaga o Gist" | `outros.js`, `app.js` |
 | AIS-FC-05 (parcial) | Telefone/apikey do WhatsApp não vão ao Gist. Reembolsos **e o histórico deles** vão cifrados (AES-GCM, chave das notas) no bloco `reembolsosCifrado`. O resto do estado continua em texto no Gist secreto: cifra completa só planejada (abaixo) | `sync.js`, `core.js`, `app.js`, `reembolsos.js` |
 | AIS-FC-06 | Chart.js, PDF.js e Tesseract.js vendorizados (sha512 do npm conferido, `vendor/VERSOES.md`). CSP sem `unsafe-eval` e sem script de fora | `index.html`, `vendor/`, `ferramentas/vendorizar.js` |
 | AIS-FC-07 | Service worker com lista fechada de arquivos do app; nada de fora, nada com query além de `?v=`; versões antigas do cache apagadas | `sw.js`, `iniciar.js` |
@@ -92,3 +92,10 @@ Teste: `teste-senhas.js` (34 verificações, 2 aparelhos + 3 aparelhos novos, to
 
 ### Confirmação
 `dados.js` (SHA-256 `4E97EB…E3FD`), o Gist real, a `main` e a publicação não foram alterados. Nada foi commitado.
+## V29-01 — limpeza ampla da origem (30/12/2026, branch `correcao-v29-01`, sem commit)
+Decisão do roobertt: **remover** o recurso "Apagar dados deste aparelho", sem botão substituto.
+- `outros.js`: saiu o card "Apagar deste aparelho", `App.acts.apagarTudo` e `App.apagarLocal` (que apagava todos os caches e IndexedDB da origem `paulorobert-png.github.io`).
+- Código morto ligado a ela: `Sync.esquecer` (`sync.js`) e as checagens da flag `App.apagando` (`app.js`, `notas.js`, `sync.js`). Comportamento normal igual.
+- `sw.js`: o `activate` apaga só caches com prefixo `financas-casa-` diferentes da versão atual. Caches de outros apps da mesma origem ficam; IndexedDB não é tocado.
+- Testes: `teste-seguranca.js` troca o bloco antigo por 8 verificações (Ajustes sem botão/texto; sem `apagarTudo`/`apagarLocal`/`Sync.esquecer`; `data-act="apagarTudo"` injetado não faz nada; `outro-app-cache` sobrevive à atualização do SW com conteúdo; `financas-casa-v1-antigo` removido e `financas-casa-v29` mantido; `outro-app-db` intacto após recarregar). `teste-sintaxe.js`: checagens estáticas do `activate` e de ausência de limpeza ampla no app.
+- Para limpar o aparelho, se precisar: configurações do navegador → dados do site.

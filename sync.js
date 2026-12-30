@@ -26,7 +26,7 @@
   const Sync = window.Sync = { cfg: {}, status: 'off', msg: 'Sincronização desligada', ocupado: false, geracao: 0, PREFIXO2: PREFIXO2, MARCA_MUDOU: MARCA_MUDOU };
   try { Sync.cfg = JSON.parse(localStorage.getItem(CHAVE) || '{}') || {}; } catch (e) { Sync.cfg = {}; }
   if (Sync.cfg.auto == null) Sync.cfg.auto = true;
-  Sync.salvarCfg = function () { if (window.App && window.App.apagando) return; try { localStorage.setItem(CHAVE, JSON.stringify(Sync.cfg)); } catch (e) { /* ignore */ } };
+  Sync.salvarCfg = function () { try { localStorage.setItem(CHAVE, JSON.stringify(Sync.cfg)); } catch (e) { /* ignore */ } };
   Sync.configurado = function () { return !!(Sync.cfg.token && Sync.cfg.gistId); };
   Sync.setStatus = function (st, msg) {
     Sync.status = st; Sync.msg = msg;
@@ -153,7 +153,6 @@
   // ---------- cópia de recuperação (conflitos) ----------
   Sync.recuperacao = function () { try { return JSON.parse(localStorage.getItem(CHAVE_REC) || 'null'); } catch (e) { return null; } };
   function guardarRecuperacao(motivo, local, remoto) {
-    if (window.App && window.App.apagando) return false;
     const r = { em: new Date().toISOString(), motivo: motivo, local: local, remoto: remoto };
     try { localStorage.setItem(CHAVE_REC, JSON.stringify(r)); return true; }
     catch (e) { try { localStorage.setItem(CHAVE_REC, JSON.stringify({ em: r.em, motivo: motivo, local: local })); return true; } catch (e2) { return false; } }
@@ -278,7 +277,7 @@
       const g = await api('PATCH', '/gists/' + encodeURIComponent(Sync.cfg.gistId), { files: { [ARQ]: { content: conteudo } } });
       const hist = (g && g.history) || [];
       const nova = hist[0] && hist[0].version, anterior = hist[1] && hist[1].version;
-      if (!App.apagando) { try { localStorage.setItem('financasCasa.v3', JSON.stringify(App.S)); } catch (e) { /* sem espaço */ } }
+      try { localStorage.setItem('financasCasa.v3', JSON.stringify(App.S)); } catch (e) { /* sem espaço */ }
       Sync.cfg.base = nova || null; Sync.cfg.ultimo = Date.now(); delete Sync.cfg.remotoEm;
       // outra gravação entrou entre a leitura e a escrita (a API não tem gravação condicional)
       if (rem.versao && anterior && anterior !== rem.versao) {
@@ -388,14 +387,14 @@
     Sync.cancelarTimers();
     Sync.cfg.movido = true; Sync.salvarCfg();
     Sync.setStatus('erro', 'Os dados mudaram de lugar (Gist novo, cifrado). Toque em "Atualizar com a senha" (nada deste aparelho foi perdido)');
-    if (window.App && window.App.S && !window.App.apagando) window.App.render();
+    if (window.App && window.App.S) window.App.render();
   }
   // Gist cifrado sem a chave neste aparelho (ex.: depois de recarregar): pede a senha uma vez
   function precisaChave(e) {
     Sync.cancelarTimers();
     Sync.cfg.precisaChave = true; Sync.salvarCfg();
     Sync.setStatus('erro', 'Digite a senha para abrir os dados cifrados (nada deste aparelho foi perdido)');
-    if (window.App && window.App.S && !window.App.apagando) window.App.render();
+    if (window.App && window.App.S) window.App.render();
   }
   Sync.abrirChave = function () {
     const App = window.App;
@@ -413,7 +412,7 @@
     Sync.setStatus('erro', e && e.status === 403
       ? 'O GitHub não deixa este token gravar no Gist (403). No GitHub, dê ao token a permissão "Gists: Read and write" e toque em "Atualizar com a senha" (nada deste aparelho foi perdido)'
       : 'O token mudou (GitHub ' + ((e && e.status) || 401) + '). Toque em "Atualizar com a senha" (nada deste aparelho foi perdido)');
-    if (window.App && window.App.S && !window.App.apagando) window.App.render();
+    if (window.App && window.App.S) window.App.render();
   }
   Sync.conectar = function (token, gistId) {
     // mesmo Gist (ex.: religar depois da troca de senha/token): mantém a fila, a revisão e o conflito deste aparelho
@@ -474,14 +473,6 @@
       Sync.setStatus(Sync.cfg.pendente ? 'pend' : 'ok', Sync.cfg.pendente ? 'Alterações só neste aparelho' : 'Conectado');
       if (Sync.cfg.auto) { ultimaVerif = Date.now(); Sync.baixar(); }
     } else Sync.setStatus('off', 'Sincronização desligada');
-  };
-  // Para a sincronização e esquece tudo deste aparelho (usado por "Apagar dados deste aparelho")
-  Sync.esquecer = function () {
-    Sync.cancelarTimers();
-    if (intervaloLeitura) { clearInterval(intervaloLeitura); intervaloLeitura = null; }
-    Sync.cfg = { auto: true }; Sync.geracao = 0;
-    try { localStorage.removeItem(CHAVE); localStorage.removeItem(CHAVE_REC); } catch (e) { /* ignore */ }
-    Sync.setStatus('off', 'Sincronização desligada');
   };
 
   // ---------- bloco da aba Ajustes ----------

@@ -1,7 +1,8 @@
 /* Service worker: deixa o app abrir sem internet.
    Guarda SÓ arquivos do próprio app, de uma lista fechada (AIS-FC-07). GitHub, CallMeBot, WhatsApp e qualquer
    endereço de fora não são interceptados nem guardados; URL com parâmetro diferente de ?v= também não. */
-const VERSAO = 'financas-casa-v29';
+const VERSAO = 'financas-casa-v30';
+const PREFIXO_CACHE = 'financas-casa-'; // só caches com este prefixo são do Finanças Casa
 const ESSENCIAIS = ['', 'index.html', 'dados.js', 'styles.css', 'core.js', 'sync.js', 'app.js', 'cartoes.js', 'outros.js', 'dash.js', 'avisos.js',
   'historico.js', 'ocr.js', 'extrato.js', 'notas.js', 'reembolsos.js', 'senhas.js', 'iniciar.js', 'manifest.json', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'vendor/chartjs/chart.umd.js'];
@@ -27,8 +28,11 @@ self.addEventListener('install', function (e) {
   self.skipWaiting();
 });
 self.addEventListener('activate', function (e) {
-  // apaga TODO cache que não seja o desta versão (inclui os antigos que guardaram URL de fora)
-  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== VERSAO; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
+  // apaga só os caches ANTIGOS do próprio Finanças Casa (prefixo "financas-casa-"). Outros apps da mesma origem
+  // (paulorobert-png.github.io) têm caches e IndexedDB próprios, que nunca são tocados aqui (V29-01).
+  e.waitUntil(caches.keys().then(function (ks) {
+    return Promise.all(ks.filter(function (k) { return k.indexOf(PREFIXO_CACHE) === 0 && k !== VERSAO; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener('fetch', function (e) {
   const req = e.request;

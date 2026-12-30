@@ -57,7 +57,7 @@
   App.definirLeitura = function (sim) {
     App.leitura = !!sim;
     document.body.classList.toggle('leitura', App.leitura);
-    if (App.apagando) return; try { if (sim) localStorage.setItem(CHAVE_MODO, 'leitura'); else localStorage.removeItem(CHAVE_MODO); } catch (e) { /* sem espaço */ }
+    try { if (sim) localStorage.setItem(CHAVE_MODO, 'leitura'); else localStorage.removeItem(CHAVE_MODO); } catch (e) { /* sem espaço */ }
   };
   App.carregar = function () {
     try { if (localStorage.getItem(CHAVE_MODO) === 'leitura') App.definirLeitura(true); } catch (e) { /* ignore */ }
@@ -69,13 +69,13 @@
     if (App.ui.tab) App.tab = App.ui.tab;
   };
   App.salvarUI = function () {
-    if (App.apagando || !App.S) return; // sem estado (tela inicial / após apagar) não grava nada
+    if (!App.S) return; // sem estado (tela inicial) não grava nada
     App.ui.cur = App.cur; App.ui.tab = App.tab;
     try { localStorage.setItem(CHAVE_UI, JSON.stringify(App.ui)); } catch (e) { /* sem espaço */ }
   };
   // Grava o estado; tocar=true marca alteração do usuário (dispara sincronização)
   App.salvar = function (tocar) {
-    if (!App.S || App.apagando) return;
+    if (!App.S) return;
     if (tocar !== false) App.S.atualizadoEm = Date.now();
     try { localStorage.setItem(CHAVE, JSON.stringify(App.S)); }
     catch (e) { App.toast('Não consegui salvar no aparelho: ' + e.message); }
